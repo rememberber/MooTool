@@ -35,6 +35,10 @@ import java.util.concurrent.TimeUnit;
 public final class SqliteDatabase implements AutoCloseable {
 
     public static final int SCHEMA_VERSION = 4;
+    /** Distinguish concurrent ownership from database corruption or other startup errors. */
+    public static final class ProfileAlreadyInUse extends IllegalStateException {
+        public ProfileAlreadyInUse() { super("This MooTool FX profile is already in use"); }
+    }
     private final AppPaths paths;
     private final BlockingQueue<WriteTask<?>> writes = new ArrayBlockingQueue<>(256);
     private final Thread writer;
@@ -63,9 +67,9 @@ public final class SqliteDatabase implements AutoCloseable {
             try {
                 instanceLock = lockChannel.tryLock();
             } catch (OverlappingFileLockException alreadyOpen) {
-                throw new IllegalStateException("This MooTool FX profile is already in use");
+                throw new ProfileAlreadyInUse();
             }
-            if (instanceLock == null) throw new IllegalStateException("This MooTool FX profile is already in use");
+            if (instanceLock == null) throw new ProfileAlreadyInUse();
             validateProductMarker();
             connection = DriverManager.getConnection("jdbc:sqlite:" + paths.databaseFile());
             validateExistingSchema();

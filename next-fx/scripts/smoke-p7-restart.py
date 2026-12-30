@@ -2,6 +2,7 @@
 """Exercise actual native old->new and failure rollback with fixture-only keys/classes and independent temporary profiles."""
 import hashlib, json, os, pathlib, plistlib, shutil, sqlite3, subprocess, sys, tempfile, time, zipfile
 import platform as native_platform
+from contextlib import closing
 
 root=pathlib.Path(__file__).resolve().parent.parent
 fixture=root/"scripts/fixtures/update"
@@ -47,7 +48,14 @@ def copy_app(tmp,base,version,classes,failure=False):
         out.writestr("next-fx-update-public-key.txt",(tmp/"fixture-public.txt").read_bytes())
     new.replace(jar)
     cfg=path/cfgpath
-    cfg.write_text(cfg.read_text().replace("app.mainclass=com.rememberber.mootool.nextfx.Launcher","app.mainclass=com.rememberber.mootool.nextfx.infrastructure.update."+("FailureLauncher" if failure else "FixtureLauncher")))
+    configuration=cfg.read_text().replace("app.mainclass=com.rememberber.mootool.nextfx.Launcher","app.mainclass=com.rememberber.mootool.nextfx.infrastructure.update."+("FailureLauncher" if failure else "FixtureLauncher"))
+    # Hosted Intel macOS exposes a virtual display without a matching CGL pixel
+    # format. Test actual native JavaFX windows with software Prism in that fixture
+    # only; the production app still uses the normal JavaFX renderer selection.
+    if platform=="macos-x64" and os.environ.get("GITHUB_ACTIONS")=="true":
+        assert "[JavaOptions]" in configuration
+        configuration=configuration.replace("[JavaOptions]","[JavaOptions]\njava-options=-Dprism.order=sw\njava-options=-Dprism.verbose=true",1)
+    cfg.write_text(configuration)
     if system=="Darwin":
         info=path/"Contents/Info.plist";data=plistlib.loads(info.read_bytes());data["CFBundleShortVersionString"]=version;data["CFBundleVersion"]=version
         info.write_bytes(plistlib.dumps(data))
@@ -105,6 +113,7 @@ def case(tmp,classes,fail):
             deadline=time.monotonic()+180
             while time.monotonic()<deadline and not expected.exists():
                 process.poll() # Reap the exited fixture parent; a POSIX zombie still has a PID.
+                if not fail and (stage/"rolled-back").exists():raise RuntimeError("Candidate unexpectedly rolled back")
                 time.sleep(.25)
             if not expected.exists():raise RuntimeError("No verified outcome")
             receipt=stage/("rollback-child" if fail else "ready")
@@ -116,7 +125,7 @@ def case(tmp,classes,fail):
                 version=dict(line.split("=",1) for line in z.read("version.properties").decode().splitlines() if "=" in line)["version"]
             assert version==("1.0.0" if fail else "1.0.1")
             marker=json.loads((profile/"data/product.json").read_text());assert marker["appVersion"]==version,marker
-            with sqlite3.connect((profile/"data/MooToolNextFX.db").resolve().as_uri()+"?mode=ro",uri=True) as db:
+            with closing(sqlite3.connect((profile/"data/MooToolNextFX.db").resolve().as_uri()+"?mode=ro",uri=True)) as db:
                 assert db.execute("pragma integrity_check").fetchone()==("ok",)
                 assert db.execute("select payload from tool_draft where tool_id='quickNote'").fetchone()==("signed restart fixture retained",)
             if fail:assert not (stage/"success").exists()

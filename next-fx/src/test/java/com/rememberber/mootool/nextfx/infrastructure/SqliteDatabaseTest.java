@@ -80,7 +80,7 @@ class SqliteDatabaseTest {
         var first = new SqliteDatabase(paths);
         first.open();
         try (var second = new SqliteDatabase(paths)) {
-            assertThatThrownBy(second::open).hasMessageContaining("already in use");
+            assertThatThrownBy(second::open).isInstanceOf(SqliteDatabase.ProfileAlreadyInUse.class).hasMessageContaining("already in use");
         }
         var written = first.write(connection -> {
             try (var st = connection.createStatement()) {

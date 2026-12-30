@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Launch only the provided candidate app-image with fresh synthetic data. No installation."""
 import argparse
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -39,14 +40,14 @@ def main():
                 assert info["productId"]=="next-fx" and info["profile"]=="release" and info["schema"]==4
                 version=ET.parse(Path(__file__).resolve().parent.parent/"pom.xml").getroot().findtext("{http://maven.apache.org/POM/4.0.0}version")
                 assert info["appVersion"]==version
-                with sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True) as c:
+                with closing(sqlite3.connect(db.resolve().as_uri()+"?mode=ro",uri=True)) as c:
                     assert c.execute("pragma integrity_check").fetchone()==("ok",)
                 # The second process must reject the same profile before modifying the DB.
                 with (root/"second.log").open("wb") as competing:
                     second=subprocess.Popen([str(exe),"--data-root="+str(profile)],stdout=competing,stderr=subprocess.STDOUT)
                     try:
                         code=second.wait(timeout=15)
-                        assert code!=0 and ((app/"MooTool Next FX.exe").is_file() or "already in use" in (root/"second.log").read_text(errors="replace")),"Competing profile not rejected"
+                        assert code==3 and "already in use" in (root/"second.log").read_text(errors="replace"),"Competing profile not rejected"
                     finally:stop(second)
                 assert first.poll() is None,"Original candidate unexpectedly stopped"
                 assert json.loads(marker.read_text())==info
