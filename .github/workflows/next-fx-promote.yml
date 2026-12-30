@@ -1,0 +1,80 @@
+name: Next FX exact candidate promotion (draft only)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [prepare, stage]
+        default: prepare
+        required: true
+      source_run_id:
+        type: string
+        required: true
+      candidate_commit:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      draft_id:
+        description: Existing exact-commit draft ID (stage only)
+        type: string
+      manifest_b64:
+        description: Base64 unsigned canonical manifest returned by prepare (stage only)
+        type: string
+      signature_b64:
+        description: Base64 raw 64-byte locally generated signature (stage only)
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: next-fx-promotion-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: inputs.mode == 'prepare' && github.repository == 'rememberber/MooTool' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate bytes and prepare unsigned manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          CANDIDATE: ${{ inputs.candidate_commit }}
+          VERSION: ${{ inputs.version }}
+        run: python3 next-fx/scripts/promote-candidate.py prepare --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --output prepared
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-unsigned-manifest-${{ inputs.candidate_commit }}
+          path: prepared/next-fx-update-manifest.txt
+          if-no-files-found: error
+          retention-days: 7
+  stage:
+    if: inputs.mode == 'stage' && github.repository == 'rememberber/MooTool' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Revalidate exact bytes and pinned signature, stage existing draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          CANDIDATE: ${{ inputs.candidate_commit }}
+          VERSION: ${{ inputs.version }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          MANIFEST_B64: ${{ inputs.manifest_b64 }}
+          SIGNATURE_B64: ${{ inputs.signature_b64 }}
+        run: python3 next-fx/scripts/promote-candidate.py stage --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --draft-id "$DRAFT_ID" --manifest-b64 "$MANIFEST_B64" --signature-b64 "$SIGNATURE_B64"
