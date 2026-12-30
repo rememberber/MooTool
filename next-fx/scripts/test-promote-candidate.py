@@ -44,7 +44,7 @@ class Promotion(unittest.TestCase):
             p=pathlib.Path(t)/"asset";p.write_bytes(b"foo")
             d={"id":12,"draft":True,"tag_name":"next-fx-v1.0.0","target_commitish":SHA,"prerelease":False,
                "assets":[{"name":"asset","size":3,"state":"uploaded","digest":"sha256:"+m.collector.digest(p,"sha256")}]}
-            with patch.object(m,"api",return_value=d), patch.object(m.subprocess,"run") as command:
+            with patch.object(m,"api",side_effect=lambda resource: [] if "matching-refs" in resource else d), patch.object(m.subprocess,"run") as command:
                 m.stage(12,SHA,"1.0.0",[p]);command.assert_not_called()
                 d["assets"][0]["digest"]="sha256:"+"a"*64
                 with self.assertRaises(ValueError):m.stage(12,SHA,"1.0.0",[p])
@@ -52,6 +52,16 @@ class Promotion(unittest.TestCase):
                 d["draft"]=False
                 with self.assertRaises(ValueError):m.stage(12,SHA,"1.0.0",[p])
                 command.assert_not_called()
+    def test_tag_exact_commit(self):
+        with patch.object(m,"api",return_value=[]):
+            m.verify_tag_target("next-fx-v1.0.0",SHA)
+        ref={"ref":"refs/tags/next-fx-v1.0.0","object":{"type":"commit","sha":SHA}}
+        with patch.object(m,"api",return_value=[ref]):
+            m.verify_tag_target("next-fx-v1.0.0",SHA)
+            with self.assertRaises(ValueError):m.verify_tag_target("next-fx-v1.0.0","b"*40)
+        ref["object"]["type"]="tag"
+        with patch.object(m,"api",side_effect=[[ref],{"object":{"type":"commit","sha":SHA}}]):
+            m.verify_tag_target("next-fx-v1.0.0",SHA)
     def test_signature_actual_java(self):
         # Deliberately synthetic ephemeral fixture key, never production.
         with tempfile.TemporaryDirectory() as t:
