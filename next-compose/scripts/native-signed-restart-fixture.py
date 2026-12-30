@@ -1,12 +1,14 @@
 import pathlib,sys,os,subprocess,zipfile,hashlib,shutil,time,json,platform,tempfile,argparse,re
 from fixture_cleanup import capture_root, remove_owned_fixture
 from fixture_profile import verify_preserved_sqlite
+from fixture_environment import launch_environment, stop_owned_parent
 project=pathlib.Path(__file__).resolve().parents[1]
 fixtures=project/'scripts/fixtures/signed-restart'
 parser=argparse.ArgumentParser(description="Actual signed restart/rollback in a fresh temporary source copy and profile. Never uses production signing keys.")
 parser.add_argument("--work-dir",type=pathlib.Path,help="New directory for retained isolated test evidence")
 parser.add_argument("--gradle",help="Gradle executable, defaults to the copied wrapper")
 parser.add_argument("--offline",action="store_true")
+parser.add_argument("--linux-virtual-display",action="store_true",help="Use Skiko software raster rendering for this isolated Linux X11 fixture")
 args=parser.parse_args()
 root=(args.work_dir.absolute() if args.work_dir else pathlib.Path(tempfile.mkdtemp(prefix="compose-restart-test-")))
 if args.work_dir: root.mkdir()
@@ -19,6 +21,10 @@ elif platform.system()=="Windows" and platform.machine().lower() in ("amd64","x8
 elif platform.system()=="Linux" and platform.machine()=="x86_64":
     current_platform="linux-x64"; app="MooTool Next Compose"; launcher=pathlib.Path("bin/MooTool Next Compose"); app_dir="lib/app"
 else: raise RuntimeError("Unsupported native fixture platform")
+native_env=launch_environment(current_platform,args.linux_virtual_display,os.environ)
+if args.linux_virtual_display:
+    print("Native Linux virtual-display fixture renderer:",native_env["SKIKO_RENDER_API"],flush=True)
+
 jdk=pathlib.Path(os.environ["JAVA_HOME"])/"bin"
 new_version=re.search(r"(?m)^appVersion=(\d+\.\d+\.\d+)$",(project/"gradle.properties").read_text())[1]
 major,minor,patch=map(int,new_version.split("."))
@@ -62,7 +68,7 @@ def case(fail):
     profile=work/'profile';(profile/'config').mkdir(parents=True)
     synthetic={"general":{"autoCheckUpdates":False,"autoDownloadUpdates":False,"trayEnabled":False},"appearance":{"interfaceStyle":"precision","theme":"dark","accentColor":"yellow"},"workspace":{"activeToolId":"mootool"}}
     (profile/'config/settings.json').write_text(json.dumps(synthetic))
-    env={k:v for k,v in os.environ.items() if k.upper() not in {'JAVA_TOOL_OPTIONS','JDK_JAVA_OPTIONS','_JAVA_OPTIONS','CLASSPATH','DYLD_INSERT_LIBRARIES','DYLD_LIBRARY_PATH','MOOTOOL_COMPOSE_DATA_DIR'}}
+    env=native_env.copy()
     log=work/'parent.log';p=None;stage=None
     def stop(pid,start,require_live=False):
         run(jdk/'java',fixtures/'FixtureStop.java',pid,start,old/launcher,
@@ -112,13 +118,20 @@ def case(fail):
                 if f.exists():print(n,f.read_text(errors='replace')[-6000:])
         raise
     finally:
-        if p and p.poll() is None:p.terminate();p.wait(timeout=20)
-        if stage:
-            for n,i in [('ready',1),('rollback-child',0)]:
-                f=stage/n
-                if f.exists():
-                    lines=f.read_text().splitlines()
-                    if len(lines)>i+1:stop(lines[i],lines[i+1])
+        original_failure=sys.exc_info()[1]
+        try:
+            if p is not None:stop_owned_parent(p)
+            if stage:
+                for n,i in [('ready',1),('rollback-child',0)]:
+                    f=stage/n
+                    if f.exists():
+                        lines=f.read_text().splitlines()
+                        if len(lines)>i+1:stop(lines[i],lines[i+1])
+        except Exception as cleanup_failure:
+            print("Native fixture cleanup failed:",repr(cleanup_failure),flush=True)
+            if original_failure is not None:
+                raise original_failure from cleanup_failure
+            raise
 def copy_app(source,dest):
     if current_platform.startswith("macos"):run("/usr/bin/ditto",source,dest)
     else:shutil.copytree(source,dest)

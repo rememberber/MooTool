@@ -102,6 +102,7 @@ jobs:
           "$PYTHON" scripts/test-make-update-archive.py
           "$PYTHON" scripts/test-fixture-cleanup.py
           "$PYTHON" scripts/test-fixture-profile.py
+          "$PYTHON" scripts/test-fixture-environment.py
       - name: Actual desktop tests and app-image (Linux Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a ./gradlew --no-daemon --console=plain :composeApp:desktopTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
@@ -117,7 +118,7 @@ jobs:
           set -o pipefail
           mkdir -p composeApp/build/reports/native-provenance
           if [[ "${{ runner.os }}" == Linux ]]; then
-            xvfb-run -a python3 scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+            xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" python3 scripts/native-signed-restart-fixture.py --linux-virtual-display | tee composeApp/build/reports/native-provenance/signed-restart.txt
           elif [[ "${{ runner.os }}" == macOS ]]; then
             python3 scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
           else
