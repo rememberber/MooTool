@@ -76,6 +76,7 @@ import com.rememberber.mootool.next.compose.domain.VaultGitCheckpointMessages
 import com.rememberber.mootool.next.compose.domain.VaultRevisionMonitor
 import com.rememberber.mootool.next.compose.domain.noteOwnWriteJsonVaultFile
 import com.rememberber.mootool.next.compose.domain.rebaselineAfterLocalCrud
+import com.rememberber.mootool.next.compose.domain.performOwnDelete
 import com.rememberber.mootool.next.compose.domain.VaultSearchIndex
 import com.rememberber.mootool.next.compose.features.git.GitActionButton
 import com.rememberber.mootool.next.compose.features.git.VaultGitDialog
@@ -564,7 +565,7 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
             val path = session.vaultDeleteConfirmPath
             if (path.isBlank()) return@VaultDeleteConfirmOverlay
             runCatching {
-                container.jsonVault.delete(path)
+                monitor.performOwnDelete(path) { container.jsonVault.delete(path) }
                 val afterDelete = vaultPathsAfterDelete(path, session.currentFile, session.vaultSelectedPath)
                 session.currentFile = afterDelete.currentFile
                 session.vaultSelectedPath = afterDelete.vaultSelectedPath
@@ -574,7 +575,6 @@ fun JsonScreen(container: AppContainer, detached: Boolean) {
                 session.notice = container.t("json.vault.deleted")
                 container.toastSuccess(container.t("json.vault.deleted"))
                 container.recordVaultActivity(VaultGitCheckpointMessages.DELETE_JSON_ENTRY, json = true)
-                monitor.rebaselineAfterLocalCrud()
             }.onFailure { session.notice = it.message ?: container.t("json.notice.failed") }
             session.vaultDeleteConfirmPath = ""
             refresh()

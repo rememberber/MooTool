@@ -24,3 +24,7 @@ fun VaultRevisionMonitor?.noteOwnWriteQuickNoteFile(vault: NoteVault, relativePa
 fun VaultRevisionMonitor?.rebaselineAfterLocalCrud() {
     this?.rebaseline()
 }
+
+/** Run the actual confirmed delete inside the monitor transaction, not a delayed whole-vault rebaseline. */
+fun <T> VaultRevisionMonitor?.performOwnDelete(relativePath: String, delete: () -> T): T =
+    if (this == null) delete() else ownDelete(relativePath, delete)
