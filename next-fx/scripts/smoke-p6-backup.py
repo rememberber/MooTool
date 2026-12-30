@@ -10,6 +10,10 @@ def main():
         java = app / "Contents/runtime/Contents/Home/bin/java"
         data = app / "Contents/app"
         launcher = app / "Contents/MacOS/MooTool Next FX"
+    elif (app / "MooTool Next FX.exe").is_file():
+        java = app / "runtime/bin/java.exe"
+        data = app / "app"
+        launcher = app / "MooTool Next FX.exe"
     else:
         java = app / "lib/runtime/bin/java"
         data = app / "lib/app"

@@ -29,7 +29,18 @@ public final class MooToolFxApplication extends Application {
         if (icon != null) {
             stage.getIcons().add(new Image(icon.toExternalForm()));
         }
+        boolean replacing=java.util.Arrays.stream(launchArgs).anyMatch(a->a.startsWith("--fx-update-ready="));
+        if(replacing)stage.getScene().getRoot().setDisable(true);
         stage.show();
+        if(replacing){
+            services.executors().io().execute(()->{
+                try{
+                    com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.markReady(identity,paths,launchArgs);
+                    if(!com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.awaitCommit(launchArgs))throw new IllegalStateException("Restart commit not confirmed");
+                    Platform.runLater(()->{stage.getScene().getRoot().setDisable(false);services.updates().startAutomatic();});
+                }catch(Exception e){System.err.println("FX restart readiness failed: "+e.getMessage());Platform.runLater(Platform::exit);}
+            });
+        }else services.updates().startAutomatic();
     }
 
     @Override

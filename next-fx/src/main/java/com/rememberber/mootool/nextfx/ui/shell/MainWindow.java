@@ -178,6 +178,7 @@ public final class MainWindow {
                 services.paths(),
                 services.database(),
                 services.executors(),
+                services.updates(),
                 this::changeSettings,
                 this::closeSettings,
                 this::defaultsChanged

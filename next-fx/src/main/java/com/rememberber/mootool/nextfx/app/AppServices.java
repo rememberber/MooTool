@@ -30,6 +30,7 @@ public final class AppServices implements AutoCloseable {
     private final AppExecutors executors;
     private final SqliteDatabase database;
     private final SettingsStore settings;
+    private final com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator updates;
     private com.rememberber.mootool.nextfx.infrastructure.OperationHistory operationHistory(){return new com.rememberber.mootool.nextfx.infrastructure.OperationHistory(database,()->settings.workspace().metadataHistory());}
     private final Translator translator;
     private final Map<ToolId, ToolSession> sessions = new EnumMap<>(ToolId.class);
@@ -44,6 +45,7 @@ public final class AppServices implements AutoCloseable {
         this.database.open();
         this.settings = new SettingsStore(paths);
         this.settings.load();
+        this.updates=new com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator(identity,paths,settings);
         this.translator = new Translator(this.settings.current().language());
         this.theme = resolveTheme(this.settings.current());
     }
@@ -63,6 +65,8 @@ public final class AppServices implements AutoCloseable {
     public SqliteDatabase database() {
         return database;
     }
+
+    public com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator updates(){return updates;}
 
     public SettingsStore settings() {
         return settings;
@@ -165,6 +169,7 @@ public final class AppServices implements AutoCloseable {
 
     @Override
     public void close() {
+        updates.close();
         if (windows != null) {
             windows.closeAll();
         }

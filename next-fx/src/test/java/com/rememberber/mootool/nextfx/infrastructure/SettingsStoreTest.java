@@ -37,6 +37,15 @@ class SettingsStoreTest {
         assertThat(Files.exists(paths.settingsFile())).isTrue();
         assertThat(paths.settingsFile().toString()).startsWith(temp.toAbsolutePath().toString());
     }
+    @Test void updateDefaultsAreEnabledAndSavedChoicesSurviveOtherSettings() throws Exception {
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp);
+        var store=new SettingsStore(paths);store.load();assertThat(store.updates()).isEqualTo(new SettingsStore.UpdatePreferences(true,true));
+        store.saveUpdates(new SettingsStore.UpdatePreferences(false,false));
+        store.save(store.current().withTheme(SettingsStore.ThemePreference.DARK));
+        var reload=new SettingsStore(paths);reload.load();assertThat(reload.updates()).isEqualTo(new SettingsStore.UpdatePreferences(false,false));
+        Files.writeString(paths.settingsFile(),"{\"productId\":\"next-fx\",\"updates\":{\"autoCheck\":false}}");
+        reload.load();assertThat(reload.updates()).isEqualTo(new SettingsStore.UpdatePreferences(false,true));
+    }
     @Test
     void toolDefaultsPersistAcrossAppearanceChangeAndRejectForeignConfiguration()throws Exception{
         var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp);

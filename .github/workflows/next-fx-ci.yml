@@ -62,6 +62,44 @@ jobs:
           xvfb-run -a python3 scripts/smoke-app-image.py 'dist/MooTool Next FX'
           python3 scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | tee target/packaged-p5-workers.txt
           xvfb-run -a python3 scripts/smoke-p6-backup.py 'dist/MooTool Next FX' | tee target/packaged-p6-backup.txt
+      - name: Verify self-contained Windows app-image and isolated startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\scripts\package.ps1 -Type app-image -ReuseBuilt
+          python scripts/smoke-app-image.py 'dist/MooTool Next FX'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke-p5-workers.py 'dist/MooTool Next FX' | Tee-Object -FilePath target/packaged-p5-workers.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke-p6-backup.py 'dist/MooTool Next FX' | Tee-Object -FilePath target/packaged-p6-backup.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual native signed restart and rollback (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: xvfb-run -a python3 scripts/smoke-p7-restart.py | tee target/packaged-p7-restart.txt
+      - name: Actual native signed restart and rollback (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: python3 scripts/smoke-p7-restart.py | tee target/packaged-p7-restart.txt
+      - name: Actual native signed restart and rollback (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/smoke-p7-restart.py | Tee-Object -FilePath target/packaged-p7-restart.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Unsigned manifest collector fixture
+        shell: bash
+        run: python scripts/test-update-manifest.py
+      - name: Build verified candidate install and update media
+        shell: bash
+        run: python scripts/build-candidate-media.py
+      - name: Upload exact candidate install and update media (not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-media-${{ matrix.os }}-${{ github.sha }}
+          path: next-fx/target/candidate-media/
+          compression-level: 0
+          if-no-files-found: error
       - name: Runtime dependency bytes and build provenance
         shell: bash
         run: |
@@ -80,4 +118,5 @@ jobs:
             next-fx/target/runtime-java.txt
             next-fx/target/packaged-p5-workers.txt
             next-fx/target/packaged-p6-backup.txt
+            next-fx/target/packaged-p7-restart.txt
           if-no-files-found: warn

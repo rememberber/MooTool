@@ -8,6 +8,9 @@ def main():
     if (app / "Contents").is_dir():
         java = app / "Contents/runtime/Contents/Home/bin/java"
         data = app / "Contents/app"
+    elif (app / "MooTool Next FX.exe").is_file():
+        java = app / "runtime/bin/java.exe"
+        data = app / "app"
     else:
         java = app / "lib/runtime/bin/java"
         data = app / "lib/app"

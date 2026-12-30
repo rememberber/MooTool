@@ -29,7 +29,7 @@ import static org.assertj.core.api.Assertions.*;
    await(panel,"#backup-create",false);assertThat(archive).exists();
    FxSupport.run(()->{svc.get().database().drafts().save("quickNote","newer draft");panel.get().inspectAt(archive);});
    await(panel,"#backup-recover",false);
-   FxSupport.run(()->{var v=panel.get();assertThat(((Label)v.lookup("#backup-preview")).getText()).contains("next-fx","0.8.0-SNAPSHOT","schema 4");v.recoverAt(root);});
+   FxSupport.run(()->{var v=panel.get();assertThat(((Label)v.lookup("#backup-preview")).getText()).contains("next-fx",com.rememberber.mootool.nextfx.app.ProductIdentity.load(com.rememberber.mootool.nextfx.app.ProductIdentity.Profile.RELEASE).version(),"schema 4");v.recoverAt(root);});
    await(panel,"#backup-create",false);
    Path result;try(var stream=Files.list(root)){result=stream.filter(p->p.getFileName().toString().startsWith("MooTool-Next-FX-Recovered-")).findFirst().orElseThrow();}
    assertThat(Files.readString(result.resolve("data/vaults/quick-note/note.md"))).isEqualTo("synthetic document");

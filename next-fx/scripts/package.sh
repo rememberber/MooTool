@@ -51,6 +51,7 @@ cp target/runtime-inventory.json "$STAGE/input/runtime-inventory.json"
 MODULES="$(paste -sd, packaging/jlink-modules.txt)"
 "$JLINK" --module-path "$JAVA_HOME/jmods" --add-modules "$MODULES" --strip-debug \
   --no-header-files --no-man-pages --compress zip-6 --output "$STAGE/runtime"
+python3 scripts/flatten-runtime-legal.py "$STAGE/runtime"
 APP_NAME="MooTool Next FX"
 JPACKAGE_ARGS=(--type app-image --name "$APP_NAME" --app-version "$APP_VERSION" --vendor rememberber
   --description "$APP_NAME" --dest "$STAGE/out" --input "$STAGE/input" --main-jar mootool-next-fx.jar

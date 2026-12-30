@@ -27,7 +27,7 @@ def main():
         system,machine=platform.system(),platform.machine().lower()
         classifier={("Darwin","arm64"):"osx-aarch_64",("Darwin","aarch64"):"osx-aarch_64",
                     ("Darwin","x86_64"):"osx-x86_64",("Linux","x86_64"):"linux-x86_64",
-                    ("Windows","amd64"):"windows-x86_64"}.get((system,machine))
+                    ("Windows","amd64"):"windows-x86_64",("Windows","x86_64"):"windows-x86_64"}.get((system,machine))
         hashes={"osx-aarch_64":"bdc43e54153911f625a50baf7d4f6bc05008712964141baedd5a61122f93a016",
                 "osx-x86_64":"461e34e09b392b7f5ce6696b1b5387112ac56ccc44088c599dc430905fa35e47",
                 "linux-x86_64":"5ae94ad986e83f0b52bd8139e036cbf94ddbba3ad348be8e4baf44447d7e19a4",

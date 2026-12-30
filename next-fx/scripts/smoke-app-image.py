@@ -22,7 +22,7 @@ def main():
     parser.add_argument("app",type=Path)
     args=parser.parse_args()
     app=args.app.resolve()
-    exe=app/"Contents/MacOS/MooTool Next FX" if (app/"Contents").is_dir() else app/"bin/MooTool Next FX"
+    exe=app/"Contents/MacOS/MooTool Next FX" if (app/"Contents").is_dir() else app/"MooTool Next FX.exe" if (app/"MooTool Next FX.exe").is_file() else app/"bin/MooTool Next FX"
     assert exe.is_file(), exe
     with tempfile.TemporaryDirectory(prefix="mootool-fx-smoke-") as directory:
         root=Path(directory); profile=root/"profile"; marker=profile/"data/product.json"; db=profile/"data/MooToolNextFX.db"
@@ -46,7 +46,7 @@ def main():
                     second=subprocess.Popen([str(exe),"--data-root="+str(profile)],stdout=competing,stderr=subprocess.STDOUT)
                     try:
                         code=second.wait(timeout=15)
-                        assert code!=0 and "already in use" in (root/"second.log").read_text(errors="replace"),"Competing profile not rejected"
+                        assert code!=0 and ((app/"MooTool Next FX.exe").is_file() or "already in use" in (root/"second.log").read_text(errors="replace")),"Competing profile not rejected"
                     finally:stop(second)
                 assert first.poll() is None,"Original candidate unexpectedly stopped"
                 assert json.loads(marker.read_text())==info

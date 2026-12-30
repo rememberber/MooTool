@@ -82,6 +82,10 @@ public final class SettingsStore {
         public static WorkspacePreferences defaults(){return new WorkspacePreferences(CloseBehavior.QUIT,LaunchMode.RESTORE,false);}
     }
 
+    public record UpdatePreferences(boolean autoCheck,boolean autoDownload){
+        public static UpdatePreferences defaults(){return new UpdatePreferences(true,true);}
+    }
+    private volatile UpdatePreferences updates=UpdatePreferences.defaults();
     private final Path file;
     private final ObjectMapper mapper = new ObjectMapper();
     private volatile Settings settings = Settings.defaults();
@@ -106,6 +110,8 @@ public final class SettingsStore {
             if(node.has("productId")&&!"next-fx".equals(node.path("productId").asText()))throw new IllegalStateException("Foreign settings product");
             defaults=readDefaults(node.path("toolDefaults"));
             workspace=readPart(node.path("workspace"),WorkspacePreferences.class,WorkspacePreferences.defaults());
+            JsonNode updateNode=node.path("updates");
+            updates=new UpdatePreferences(updateNode.path("autoCheck").asBoolean(true),updateNode.path("autoDownload").asBoolean(true));
             settings = new Settings(
                     parseTheme(node.path("theme").asText("system")),
                     parseLanguage(node.path("language").asText("zh_CN")),
@@ -122,6 +128,7 @@ public final class SettingsStore {
             settings = Settings.defaults();
             defaults=ToolDefaults.defaults();
             workspace=WorkspacePreferences.defaults();
+            updates=UpdatePreferences.defaults();
             return settings;
         }
     }
@@ -132,6 +139,8 @@ public final class SettingsStore {
 
     public ToolDefaults toolDefaults(){return defaults;}
     public WorkspacePreferences workspace(){return workspace;}
+    public UpdatePreferences updates(){return updates;}
+    public synchronized void saveUpdates(UpdatePreferences next){persist(settings,defaults,workspace,Objects.requireNonNull(next));updates=next;}
     public synchronized void saveWorkspace(WorkspacePreferences next){persist(settings,defaults,Objects.requireNonNull(next));workspace=next;}
     public synchronized void saveToolDefaults(ToolDefaults next){persist(settings,Objects.requireNonNull(next),workspace);defaults=next;}
     public synchronized void updateToolDefaults(java.util.function.UnaryOperator<ToolDefaults> change){saveToolDefaults(change.apply(defaults));}
@@ -150,6 +159,9 @@ public final class SettingsStore {
         try{return !node.isObject()?fallback:mapper.treeToValue(node,type);}catch(Exception e){return fallback;}
     }
     private void persist(Settings next,ToolDefaults preferences,WorkspacePreferences workspacePreferences){
+        persist(next,preferences,workspacePreferences,updates);
+    }
+    private void persist(Settings next,ToolDefaults preferences,WorkspacePreferences workspacePreferences,UpdatePreferences updatePreferences){
         Path temp=null;
         try {
             Files.createDirectories(file.getParent());
@@ -167,6 +179,7 @@ public final class SettingsStore {
             node.put("hideNavigationTitles", next.hideNavigationTitles());
             node.set("toolDefaults",mapper.valueToTree(preferences));
             node.set("workspace",mapper.valueToTree(workspacePreferences));
+            node.set("updates",mapper.valueToTree(updatePreferences));
             temp=Files.createTempFile(file.getParent(),".next-fx-settings-",".tmp");
             if(Files.getFileStore(temp).supportsFileAttributeView("posix"))Files.setPosixFilePermissions(temp,java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
             Files.writeString(temp,mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node));

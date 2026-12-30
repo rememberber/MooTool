@@ -33,6 +33,7 @@ public final class SettingsView extends BorderPane {
     private final com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase database;
     private final com.rememberber.mootool.nextfx.application.AppExecutors executors;
     private final Runnable defaultsChanged;
+    private final com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator updates;
     private final Consumer<SettingsStore.Settings> onChange;
     private final ListView<SettingsCategory> categories = new ListView<>();
     private final VBox content = new VBox(16);
@@ -44,6 +45,7 @@ public final class SettingsView extends BorderPane {
             AppPaths paths,
             com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase database,
             com.rememberber.mootool.nextfx.application.AppExecutors executors,
+            com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator updates,
             Consumer<SettingsStore.Settings> onChange,
             Runnable onBack,
             Runnable defaultsChanged
@@ -52,6 +54,7 @@ public final class SettingsView extends BorderPane {
         this.translator = translator;
         this.identity = identity;
         this.paths = paths;
+        this.updates=updates;
         this.executors=executors;this.defaultsChanged=defaultsChanged;this.database=database;
         this.backup = new BackupPanel(translator,paths,database,executors);
         this.vaultImport = new VaultImportPanel(translator,paths,executors);
@@ -241,7 +244,30 @@ public final class SettingsView extends BorderPane {
         Label version = new Label("v" + identity.version());
         Label product = muted("productId=" + ProductIdentity.PRODUCT_ID);
         Label bundle = muted(identity.qualifiedBundleId());
-        return new VBox(8, name, version, product, bundle);
+        var auto=new CheckBox(translator.t("updates.autoCheck"));auto.setId("update-auto-check");auto.setSelected(store.updates().autoCheck());auto.setWrapText(true);
+        var download=new CheckBox(translator.t("updates.autoDownload"));download.setId("update-auto-download");download.setSelected(store.updates().autoDownload());download.setWrapText(true);
+        var status=muted("");status.setWrapText(true);status.setId("update-status");
+        Runnable persist=()->{try{store.saveUpdates(new SettingsStore.UpdatePreferences(auto.isSelected(),download.isSelected()));}catch(RuntimeException e){auto.setSelected(store.updates().autoCheck());download.setSelected(store.updates().autoDownload());status.setText(translator.t("records.failed"));}};
+        auto.setOnAction(e->persist.run());download.setOnAction(e->persist.run());
+        var check=new Button(translator.t("updates.check"));check.setId("update-check");check.setOnAction(e->updates.check());
+        var get=new Button(translator.t("updates.download"));get.setOnAction(e->updates.download());
+        var cancel=new Button(translator.t("precision.cancel"));cancel.setOnAction(e->updates.cancel());
+        var install=new Button(translator.t("updates.install"));install.setId("update-install");install.setOnAction(e->{
+            var confirmation=new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION,translator.t("updates.installConfirm"),javafx.scene.control.ButtonType.OK,javafx.scene.control.ButtonType.CANCEL);
+            confirmation.setTitle(translator.t("updates.install"));
+            if(getScene()!=null&&getScene().getWindow()!=null)confirmation.initOwner(getScene().getWindow());
+            if(confirmation.showAndWait().orElse(javafx.scene.control.ButtonType.CANCEL)==javafx.scene.control.ButtonType.OK)updates.install(javafx.application.Platform::exit);
+        });
+        var manual=new Button(translator.t("updates.releasePage"));manual.setOnAction(e->updates.openRelease());
+
+        Runnable refresh=()->{var state=updates.state();status.setText(translator.t("updates.status."+state.status().name())+(state.version().isBlank()?"":" · "+state.version())+(state.status()==com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.DOWNLOADING?" · "+state.progress()+"%":""));var phase=state.status();boolean working=java.util.Set.of(com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.CHECKING,com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.DOWNLOADING,com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.PREPARING,com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.RESTARTING).contains(phase);check.setDisable(!updates.enabled()||working||updates.hasVerifiedArchive());get.setDisable(phase!=com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.AVAILABLE);cancel.setDisable(!working||phase==com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.Status.RESTARTING);install.setDisable(!updates.hasVerifiedArchive()||working);manual.setDisable(state.version().isBlank()||working);};
+        var actions=new javafx.scene.layout.FlowPane(8,8,check,get,cancel,install,manual);refresh.run();
+        javafx.beans.value.ChangeListener<com.rememberber.mootool.nextfx.infrastructure.update.FxUpdateCoordinator.State> listener=(o,a,b)->refresh.run();
+        status.sceneProperty().addListener((o,a,b)->{if(a!=null)updates.stateProperty().removeListener(listener);if(b!=null){updates.stateProperty().addListener(listener);refresh.run();}});
+        var heading=new Label(translator.t("updates.title"));heading.getStyleClass().add("mt-section-title");
+        Label note=muted(translator.t("updates.note"));note.setWrapText(true);
+        VBox card=new VBox(10,heading,auto,download,note,actions,status);card.getStyleClass().add("precision-settings-card");
+        return new VBox(12, name, version, product, bundle,card);
     }
 
     private Node pending(SettingsCategory category) {
