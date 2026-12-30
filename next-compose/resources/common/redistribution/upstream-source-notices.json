@@ -1,0 +1,268 @@
+[
+  {
+    "family": "cronutils",
+    "file": "cronutils__LICENSE",
+    "source": "https://raw.githubusercontent.com/jmrozanec/cron-utils/9.2.1/LICENSE",
+    "sha256": "6c8db2504994452592ddae0ecfbb09cd20a11d8dbf298f9a3a02fc038c72ba4a"
+  },
+  {
+    "family": "itu",
+    "file": "itu__LICENSE",
+    "source": "https://raw.githubusercontent.com/ethlo/itu/v1.14.0/LICENSE",
+    "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+  },
+  {
+    "family": "javaparser",
+    "file": "javaparser__LICENSE",
+    "source": "https://raw.githubusercontent.com/javaparser/javaparser/javaparser-parent-3.26.4/LICENSE",
+    "sha256": "b8655bf6423a32f12013ac91b5cbfdf17304c527016a1cdec2ff0b21ebdc4723"
+  },
+  {
+    "family": "uap",
+    "file": "uap__LICENSE",
+    "source": "https://raw.githubusercontent.com/ua-parser/uap-java/v1.6.1/LICENSE",
+    "sha256": "a7e818c5655615911655f5c53eada200f8f0dfa57add549762381061b253cd44"
+  },
+  {
+    "family": "gson",
+    "file": "gson__LICENSE",
+    "source": "https://raw.githubusercontent.com/google/gson/gson-parent-2.8.9/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "j2objc",
+    "file": "j2objc__LICENSE",
+    "source": "https://raw.githubusercontent.com/google/j2objc/3.1/LICENSE",
+    "sha256": "22418fba3d2030cc22690f1c0c38ae423d5540110e9d61519027e3210ac29726"
+  },
+  {
+    "family": "zxing",
+    "file": "zxing__LICENSE",
+    "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/LICENSE",
+    "sha256": "3f62881f0566227a24b12e5a754cc79f39aaa94883038e95c94812e1f50af42f"
+  },
+  {
+    "family": "zxing",
+    "file": "zxing__NOTICE",
+    "source": "https://raw.githubusercontent.com/zxing/zxing/zxing-3.5.4/NOTICE",
+    "sha256": "4db4b60aace29ec6c5c4f13ca9cac1930d3c0c54bcc67dceead0c10771120e66"
+  },
+  {
+    "family": "jsonpath",
+    "file": "jsonpath__LICENSE",
+    "source": "https://raw.githubusercontent.com/json-path/JsonPath/json-path-2.9.0/LICENSE",
+    "sha256": "d3346dad7c1ff0401bb877512bde9eebdc8aa573a0b8b1b18856357ae0a61ad7"
+  },
+  {
+    "family": "networknt",
+    "file": "networknt__LICENSE",
+    "source": "https://raw.githubusercontent.com/networknt/json-schema-validator/3.0.0/LICENSE",
+    "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+  },
+  {
+    "family": "networknt",
+    "file": "networknt__NOTICE",
+    "source": "https://raw.githubusercontent.com/networknt/json-schema-validator/3.0.0/NOTICE",
+    "sha256": "e07548ec1594ee4bf91da37db97e6d331aa05948ec9a7ba2257a065a08e84038"
+  },
+  {
+    "family": "okio",
+    "file": "okio__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/square/okio/parent-3.6.0/LICENSE.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "json-smart",
+    "file": "json-smart__LICENSE",
+    "source": "https://raw.githubusercontent.com/netplex/json-smart-v2/2.5.2/LICENSE",
+    "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+  },
+  {
+    "family": "atomicfu",
+    "file": "atomicfu__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/Kotlin/kotlinx.atomicfu/0.28.0/LICENSE.txt",
+    "sha256": "f4def61b03500df363b99b1781d37b345d335129d33e28d7193de2e6bdb33e96"
+  },
+  {
+    "family": "coroutines",
+    "file": "coroutines__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/1.10.2/LICENSE.txt",
+    "sha256": "b1febe6399dffb10d19d35e7663ab16300c93cb0476a94115df1cc0097a8ffd8"
+  },
+  {
+    "family": "serialization",
+    "file": "serialization__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/Kotlin/kotlinx.serialization/v1.8.1/LICENSE.txt",
+    "sha256": "c5accbbd8546e94c34aed24afe689a617627d18eed5a6c48277e48db57c23851"
+  },
+  {
+    "family": "jbr-api",
+    "file": "jbr-api__LICENSE",
+    "source": "https://raw.githubusercontent.com/JetBrains/JetBrainsRuntimeApi/v1.9.0/LICENSE",
+    "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+  },
+  {
+    "family": "skiko",
+    "file": "skiko__LICENSE",
+    "source": "https://raw.githubusercontent.com/JetBrains/skiko/v0.150.1/LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  {
+    "family": "skiko",
+    "file": "skiko__NOTICE",
+    "source": "https://raw.githubusercontent.com/JetBrains/skiko/v0.150.1/NOTICE",
+    "sha256": "35dd077c24768b53625101cfcc0ad853ae7e2abc08bd2a111a0267760d1406d8"
+  },
+  {
+    "family": "annotations",
+    "file": "annotations__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/JetBrains/java-annotations/23.0.0/LICENSE.txt",
+    "sha256": "8c1e966c7855fb54027bcaf6ebe7a43abe4785791e8cf9148c363761d493d097"
+  },
+  {
+    "family": "jspecify",
+    "file": "jspecify__LICENSE",
+    "source": "https://raw.githubusercontent.com/jspecify/jspecify/v1.0.1/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "tomlj",
+    "file": "tomlj__LICENSE",
+    "source": "https://raw.githubusercontent.com/tomlj/tomlj/1.1.1/LICENSE",
+    "sha256": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1"
+  },
+  {
+    "family": "reactive-streams",
+    "file": "reactive-streams__LICENSE",
+    "source": "https://raw.githubusercontent.com/reactive-streams/reactive-streams-jvm/v1.0.4/LICENSE",
+    "sha256": "96a3b2d45af72054d0676e8eb9a944a096812a7f8ff1b71bd82dadbc60ce0444"
+  },
+  {
+    "family": "oshi",
+    "file": "oshi__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/oshi/oshi/oshi-parent-6.8.2/LICENSE",
+    "sha256": "e5936ec705d2fb0515b0d3e9a76acb52c1eef3e8ff88c7b9f80269b7909c959c"
+  },
+  {
+    "family": "mcp",
+    "file": "mcp__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/modelcontextprotocol/java-sdk/v1.1.1/LICENSE",
+    "sha256": "077f5c1f533a15ec6c67d61b0c09b5df60bb57a1839a7d1fb27faaf7b746195f"
+  },
+  {
+    "family": "protobuf",
+    "file": "protobuf__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/protocolbuffers/protobuf/v29.3/LICENSE",
+    "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
+  },
+  {
+    "family": "antlr",
+    "file": "antlr__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/antlr/antlr4/4.11.1/LICENSE.txt",
+    "sha256": "3db1fb3ee79a4b4f9918fc4d0f6133bf18a3cf787f126cd22f8aa9b862281c0c"
+  },
+  {
+    "family": "apache-2.0",
+    "file": "apache-2.0__LICENSE.txt",
+    "source": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "asm",
+    "file": "asm__ClassReader-license-header.txt",
+    "source": "https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.7.1/asm-9.7.1-sources.jar!/org/objectweb/asm/ClassReader.java (verbatim leading license header)",
+    "sourceArchiveSha256": "22e9507b0c494daaedb33b8148c30cd618c6dacc3992be8b50eaaafeb6a8ba8d",
+    "sha256": "34b8dd2e1b4b5f822ba633602676297fa82328d9438ba4d7336ec7393d212e06"
+  },
+  {
+    "family": "kotlin-2.3.20",
+    "file": "kotlin-2.3.20__LICENSE.txt",
+    "source": "https://raw.githubusercontent.com/JetBrains/kotlin/v2.3.20/license/LICENSE.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "java-diff-utils",
+    "file": "java-diff-utils__LICENSE",
+    "source": "https://raw.githubusercontent.com/java-diff-utils/java-diff-utils/java-diff-utils-parent-4.15/LICENSE",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  {
+    "family": "errorprone",
+    "file": "errorprone__COPYING",
+    "source": "https://raw.githubusercontent.com/google/error-prone/v2.52.0/COPYING",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "family": "snakeyaml-engine",
+    "file": "snakeyaml-engine__LICENSE.txt",
+    "source": "https://bitbucket.org/snakeyaml/snakeyaml-engine/raw/snakeyaml-engine-3.0.1/LICENSE.txt",
+    "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+  },
+  {
+    "family": "snakeyaml",
+    "file": "snakeyaml__LICENSE.txt",
+    "source": "https://bitbucket.org/snakeyaml/snakeyaml/raw/snakeyaml-2.3/LICENSE.txt",
+    "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+  },
+  {
+    "family": "org.jetbrains.androidx.savedstate:savedstate-compose-desktop:1.3.6",
+    "file": "org.jetbrains.androidx.savedstate_savedstate-compose-desktop_1.3.6__source-header-1.txt",
+    "source": "https://repo.maven.apache.org/maven2/org/jetbrains/androidx/savedstate/savedstate-compose-desktop/1.3.6/savedstate-compose-desktop-1.3.6-sources.jar!/commonMain/EmptyFile.kt (verbatim leading source license header)",
+    "sourceArchiveSha256": "6f27472e1e5fe26259f156b498f6745feb57b651b673d65fe9938a7fec2d9065",
+    "sha256": "f5021ffa3612486880f2e3307e1560862dd6e6dd8b2cb7bd9d0df85e8f6c6961",
+    "sourceFilesWithSameHeader": 1
+  },
+  {
+    "family": "com.google.code.findbugs:jsr305:3.0.2",
+    "file": "com.google.code.findbugs_jsr305_3.0.2__source-header-1.txt",
+    "source": "https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2-sources.jar!/javax/annotation/concurrent/GuardedBy.java (verbatim leading source license header)",
+    "sourceArchiveSha256": "1c9e85e272d0708c6a591dc74828c71603053b48cc75ae83cce56912a2aa063b",
+    "sha256": "126a1126efb3c2ec7abe38fbb520ca6459525ac353bf0b259d78d759cc75b58e",
+    "sourceFilesWithSameHeader": 4
+  },
+  {
+    "family": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.9.6",
+    "file": "org.jetbrains.androidx.lifecycle_lifecycle-runtime-compose-desktop_2.9.6__source-header-1.txt",
+    "source": "https://repo.maven.apache.org/maven2/org/jetbrains/androidx/lifecycle/lifecycle-runtime-compose-desktop/2.9.6/lifecycle-runtime-compose-desktop-2.9.6-sources.jar!/commonMain/EmptyFile.kt (verbatim leading source license header)",
+    "sourceArchiveSha256": "6f27472e1e5fe26259f156b498f6745feb57b651b673d65fe9938a7fec2d9065",
+    "sha256": "f5021ffa3612486880f2e3307e1560862dd6e6dd8b2cb7bd9d0df85e8f6c6961",
+    "sourceFilesWithSameHeader": 1
+  },
+  {
+    "family": "abseil",
+    "file": "abseil__LICENSE",
+    "source": "https://raw.githubusercontent.com/abseil/abseil-cpp/4a2c63365eff8823a5221db86ef490e828306f9d/LICENSE",
+    "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+  },
+  {
+    "family": "utf8-range",
+    "file": "utf8-range__LICENSE",
+    "source": "https://raw.githubusercontent.com/protocolbuffers/protobuf/v29.3/third_party/utf8_range/LICENSE",
+    "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074"
+  },
+  {
+    "family": "jsoncpp",
+    "file": "jsoncpp__LICENSE",
+    "source": "https://raw.githubusercontent.com/open-source-parsers/jsoncpp/9059f5cad030ba11d37818847443a53918c327b1/LICENSE",
+    "sha256": "95039d77a20e75b428207740d9a8f97b2dce3c89da4b21f1ad862b5997160e0a"
+  },
+  {
+    "family": "skia",
+    "file": "skia__LICENSE",
+    "source": "https://raw.githubusercontent.com/JetBrains/skia/m150-1f14f1166a/LICENSE",
+    "sha256": "5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd"
+  },
+  {
+    "family": "cc-by-2.5",
+    "file": "cc-by-2.5__legalcode.html",
+    "source": "https://creativecommons.org/licenses/by/2.5/legalcode",
+    "sha256": "9d0787657d30e777a0bbf84643871d9680dd1fde7a66aa42254be28c38aef73e"
+  },
+  {
+    "family": "androidx-core-common",
+    "file": "androidx-core-common__source-header-1.txt",
+    "source": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0-sources.jar!/androidx/arch/core/internal/FastSafeIterableMap.java (verbatim leading header)",
+    "sourceArchiveSha256": "563d430880d847890029234386ef03adb95403c34f3c9dec3a7002e2f4007ae4",
+    "sha256": "768f8c7388691bf175d55d8107d3bb9cd7c64ac1f74411309d0b138fa9895cb0"
+  }
+]

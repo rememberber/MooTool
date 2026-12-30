@@ -1,0 +1,2041 @@
+[
+  {
+    "coordinate": "androidx.annotation:annotation-jvm:1.9.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.annotation:annotation-jvm:1.9.1",
+      "pomSha256": "89b99c218d60019316b50aab79816707bc21696c896a030e1b1ae038961bcb8e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.arch.core:core-common:2.2.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.arch.core:core-common:2.2.0",
+      "pomSha256": "1e17d4af8d6425be2a69f8af4d654a87e0456259a9eef1542869bcb023547e28",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.collection:collection-jvm:1.5.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.collection:collection-jvm:1.5.0",
+      "pomSha256": "11c415864d3402f61d426e67210158dce1b04680412526a994f1823ecd3cb388",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.compose.runtime:runtime-annotation-jvm:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.compose.runtime:runtime-annotation-jvm:1.12.0",
+      "pomSha256": "0b99b6106c74c0f0275b4410074e71fc8630fa3dcfd0791f748a20b51f64f643",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.compose.runtime:runtime-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.compose.runtime:runtime-desktop:1.12.0",
+      "pomSha256": "99d6446888866fed0e5b2a381b5c938b221036854d9a3c18f8a52e44fa2cdc9a",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.compose.runtime:runtime-retain-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.compose.runtime:runtime-retain-desktop:1.12.0",
+      "pomSha256": "974d83873bc14d5c914752d84873312f1e7bed4cc9bf532e230052e71403514e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.compose.runtime:runtime-saveable-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.compose.runtime:runtime-saveable-desktop:1.12.0",
+      "pomSha256": "16f232b21f7b8a5cc817894a4a7b7f0c5cc98651eac4b48e5539c5cd859c3ddd",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-common-jvm:2.11.0",
+      "pomSha256": "421918e01dd8508b0c376207a9e98159ef77fed11eb1d9098294344ed67750c7",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-desktop:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-compose-desktop:2.11.0",
+      "pomSha256": "d35bfa1572ba9ca4b1929813f282ddfbbd2df07e260816f7896739fd508095cc",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-runtime-desktop:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-runtime-desktop:2.11.0",
+      "pomSha256": "9415969d9b2ed33ae0386502f34e8fee1d5b9d3ebad5274bdafc32131dfc80db",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-desktop:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose-desktop:2.11.0",
+      "pomSha256": "a657ab8458a3ff791b9e958c695e7cece48b44d04bfc607ade8ecb7e39e0d800",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-viewmodel-desktop:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-desktop:2.11.0",
+      "pomSha256": "4e9828d23a761ff9781cec0d338d32005f12e58dd5e4501d84fd0e2738131670",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-desktop:2.11.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate-desktop:2.11.0",
+      "pomSha256": "79c1ed7087e824b35f8f3ecd5692ce786eca4d0c3d2c8e94baf14f7fce2e89a8",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.navigationevent:navigationevent-compose-desktop:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.navigationevent:navigationevent-compose-desktop:1.1.1",
+      "pomSha256": "b8138382e9eb5793eec69e96743d2f89f9d8b12eb3da58da637696777632945f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.navigationevent:navigationevent-desktop:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.navigationevent:navigationevent-desktop:1.1.1",
+      "pomSha256": "d1246f42604ca75226ac840f390351f4f836d0fd7c81c7a98ff39a6d4fcdb076",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.savedstate:savedstate-compose-desktop:1.4.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.savedstate:savedstate-compose-desktop:1.4.0",
+      "pomSha256": "53e7d78919bc85e1c88e1e6b0e29d0ae3bc6693d7a8ec5731a725044c7617461",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "androidx.savedstate:savedstate-desktop:1.4.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "androidx.savedstate:savedstate-desktop:1.4.0",
+      "pomSha256": "8f114a4273535ad6bdcbed1986cfdd98d955ebcd38a32a8fee4ee7dc8e211f5e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.cronutils:cron-utils:9.2.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.html"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.cronutils:cron-utils:9.2.1",
+      "pomSha256": "d206c437893df3700ae7c1378e73300758d23858ec4345bbd34ac485391c63b5",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.ethlo.time:itu:1.14.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.ethlo.time:itu:1.14.0",
+      "pomSha256": "0d5ae0bec09495529c63cc8a6c13253870686832a4e3b206c138165035ae4bc5",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.fasterxml.jackson.core:jackson-annotations:2.22",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.fasterxml.jackson.core:jackson-annotations:2.22",
+      "pomSha256": "38c3ba52a0eade3e3eacc5b13499d56e1038ccbad8ec4bb79426dc21432b46d0",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.fasterxml.jackson.core:jackson-core:2.22.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.fasterxml.jackson.core:jackson-core:2.22.3",
+      "pomSha256": "bc74c18b24f3ebbfd42741f2b29b37eca9b25e512e6fa7add77f6973cee50bf1",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.fasterxml.jackson.core:jackson-databind:2.22.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.fasterxml.jackson.core:jackson-databind:2.22.3",
+      "pomSha256": "27a5c6657b955d088daf586f2be9769224e33618ab4f44682a1b36ed98f7b904",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.fifesoft:rsyntaxtextarea:4.2.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-3-Clause",
+        "url": "https://github.com/bobbylight/RSyntaxTextArea/tree/master/RSyntaxTextArea/src/main/resources/META-INF/LICENSE"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.fifesoft:rsyntaxtextarea:4.2.0",
+      "pomSha256": "e6159c0f5db32bfe496940b3f80f6412f0ce5342e11fa78bb82c46459d89898b",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.github.javaparser:javaparser-core:3.26.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "GNU Lesser General Public License",
+        "url": "http://www.gnu.org/licenses/lgpl-3.0.html"
+      },
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.github.javaparser:javaparser-core:3.26.4",
+      "pomSha256": "bc328cae6bc72c716fe6536b0940242a90959576642d9e625fa65073e9e1576e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.github.oshi:oshi-core:6.8.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "SPDX-License-Identifier: MIT",
+        "url": "https://opensource.org/licenses/MIT"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.github.oshi:oshi-parent:6.8.2",
+      "pomSha256": "a82ccdee028d1ffec534afd1619956077c1925b3260d20ebcb2dc043ead6b7b1",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.github.ua-parser:uap-java:1.6.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.github.ua-parser:uap-java:1.6.1",
+      "pomSha256": "6675cafc3052a09417c9c5271afe68c2b4aba6ebbcc9af0551f875d24eabe9c9",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+      "pomSha256": "19889dbdf1b254b2601a5ee645b8147a974644882297684c798afe5d63d78dfe",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.code.gson:gson:2.8.9",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.code.gson:gson:2.8.9",
+      "pomSha256": "afded6e6a690fbf3ad4ae65ada397f0a90a5f630b303d1b741b9c97926fdd4de",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.errorprone:error_prone_annotations:2.52.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.errorprone:error_prone_annotations:2.52.0",
+      "pomSha256": "a3c61a2dd5bc6052342ce3a61e5a6fc54539cc15e65db3acdc9de3171dd1e580",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.guava:failureaccess:1.0.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.guava:guava-parent:33.4.0-android",
+      "pomSha256": "7220ede61026596fbc720ee4b93246fa2d14f328058532b59ef053de397c7d83",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.guava:guava:33.8.0-jre",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.guava:guava-parent:33.8.0-jre",
+      "pomSha256": "31b614120ff2858dd84fded11a96b8c00cb75abc8bfcdd14b6551050e27bcdc1",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.guava:guava-parent:26.0-android",
+      "pomSha256": "f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.j2objc:j2objc-annotations:3.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.j2objc:j2objc-annotations:3.1",
+      "pomSha256": "14570838500034fc1b47c8205ce1c9d6b255c1ccdd2d1afdcdcbf75e89b24a33",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.protobuf:protobuf-java:4.29.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-3-Clause",
+        "url": "https://opensource.org/licenses/BSD-3-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.protobuf:protobuf-parent:4.29.3",
+      "pomSha256": "70046ff07d8656fb0d0954e6dd445bad8b38ea1ff5964f7cc21f6f842fedc757",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.protobuf:protobuf-java-util:4.29.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-3-Clause",
+        "url": "https://opensource.org/licenses/BSD-3-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.protobuf:protobuf-parent:4.29.3",
+      "pomSha256": "70046ff07d8656fb0d0954e6dd445bad8b38ea1ff5964f7cc21f6f842fedc757",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.google.zxing:core:3.5.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.google.zxing:zxing-parent:3.5.4",
+      "pomSha256": "9133f322d86101c5c478c08ea3d6734dc376423937ddab1aa2a06aae24fc85c9",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.jayway.jsonpath:json-path:2.9.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.jayway.jsonpath:json-path:2.9.0",
+      "pomSha256": "0c2537dde9bf9dc2a2c7967300fc13bc5229d192677fcb88b6fd89966936643f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.networknt:json-schema-validator:3.0.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.networknt:json-schema-validator:3.0.0",
+      "pomSha256": "ce126dbcec4de2dd03f8039ed53ea5c60d18d3c74d6a5753360cf87d09cf6aaa",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.squareup.okhttp3:okhttp:4.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.squareup.okhttp3:okhttp:4.12.0",
+      "pomSha256": "7c737040a9419522e7c50cc027416a70fe7c7629e52b219935ade6b4119c7d38",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "com.squareup.okio:okio-jvm:3.6.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "com.squareup.okio:okio-jvm:3.6.0",
+      "pomSha256": "61b4d7c515a0894ffad925fd7052620c1425a86433fd35113b5fab0de890a57f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "commons-logging:commons-logging:1.3.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.apache:apache:33",
+      "pomSha256": "d78bd8524c5f8380a190a6525686629a95dfe512df21111383a6d8c0923a4415",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "io.github.java-diff-utils:java-diff-utils:4.15",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "io.github.java-diff-utils:java-diff-utils-parent:4.15",
+      "pomSha256": "09e7d44a7cfa19bc6b23cad14ec0a41f32ae0b597f0e26ace91916fdc2bb5c82",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "io.modelcontextprotocol.sdk:mcp:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT License",
+        "url": "https://www.opensource.org/licenses/mit-license.php"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "io.modelcontextprotocol.sdk:mcp:1.1.1",
+      "pomSha256": "4707e4b9b8d78ce59efc981f095170e458bebfdac63e5df173aa0bd97dbdad44",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "io.modelcontextprotocol.sdk:mcp-core:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT License",
+        "url": "https://www.opensource.org/licenses/mit-license.php"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "io.modelcontextprotocol.sdk:mcp-core:1.1.1",
+      "pomSha256": "4f21d5334d942d2a9abd65a513668e6a50f5aa730e33f66986b4ab2b9d638604",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "io.modelcontextprotocol.sdk:mcp-json-jackson3:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT License",
+        "url": "https://www.opensource.org/licenses/mit-license.php"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "io.modelcontextprotocol.sdk:mcp-json-jackson3:1.1.1",
+      "pomSha256": "f4036dfaacd8585974256367ecf7aada7c177fd1ffc5b254ab2f70d749674342",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "io.projectreactor:reactor-core:3.8.7",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "io.projectreactor:reactor-core:3.8.7",
+      "pomSha256": "541645b4d1967d1ee3db5360984bafe9a4338fb3295e383dda3ac1358499e3ba",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "net.java.dev.jna:jna:5.17.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "LGPL-2.1-or-later",
+        "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+      },
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "net.java.dev.jna:jna:5.17.0",
+      "pomSha256": "501a0ff05d84a4ad10f6de25be94f49398b70a31be8f3a0ed9f4c6b44fbefee4",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "net.java.dev.jna:jna-platform:5.17.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "LGPL-2.1-or-later",
+        "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1"
+      },
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "net.java.dev.jna:jna-platform:5.17.0",
+      "pomSha256": "0a30b797adb6822147ef98cb249ef3fbf4a243542aa86bf9f42fad9e68305a44",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "net.minidev:accessors-smart:2.5.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "net.minidev:accessors-smart:2.5.2",
+      "pomSha256": "fd2203845ea4376c136d2760aea5f2069f96ff680871a430865e025a30fd8798",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "net.minidev:json-smart:2.5.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "net.minidev:json-smart:2.5.2",
+      "pomSha256": "421b3c00c83c2d30ad8e25071bfa8c4cf45ac47ba758b5f4364614b0ab8ba0f4",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.antlr:antlr4-runtime:4.11.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-3-Clause",
+        "url": "https://www.antlr.org/license.html"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.antlr:antlr4-master:4.11.1",
+      "pomSha256": "72ea5de8dabb6615785fd0feaaababd53dcdae70fe16bcd7c7b9686c0a6e00ad",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.apache.commons:commons-collections4:4.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.apache:apache:21",
+      "pomSha256": "af10c108da014f17cafac7b52b2b4b5a3a1c18265fa2af97a325d9143537b380",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.apache.pdfbox:fontbox:3.0.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.apache:apache:32",
+      "pomSha256": "cfd872c0ec27f53ae68f43dbc0fecded8add773079a53afbd390e407b42ce72f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.apache.pdfbox:pdfbox:3.0.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.apache:apache:32",
+      "pomSha256": "cfd872c0ec27f53ae68f43dbc0fecded8add773079a53afbd390e407b42ce72f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.apache.pdfbox:pdfbox-io:3.0.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.apache:apache:32",
+      "pomSha256": "cfd872c0ec27f53ae68f43dbc0fecded8add773079a53afbd390e407b42ce72f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.bouncycastle:bcprov-jdk18on:1.85",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Bouncy Castle Licence",
+        "url": "https://www.bouncycastle.org/licence.html"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.bouncycastle:bcprov-jdk18on:1.85",
+      "pomSha256": "a48e978d6b24c183c4832f5c49d71c1f84156b99c6fa9a410aafb373a254be7c",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.checkerframework:checker-qual:3.21.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The MIT License",
+        "url": "http://opensource.org/licenses/MIT"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.checkerframework:checker-qual:3.21.2",
+      "pomSha256": "81c7d4709177f65a40bcd584d89a857f1ac389c545c5ae6940cb6f143723a395",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.commonmark:commonmark:0.24.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-2-Clause",
+        "url": "https://opensource.org/licenses/BSD-2-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.commonmark:commonmark:0.24.0",
+      "pomSha256": "0df7cf980531424c1ce8f38849cdd8b6a1c6d102393e6d1f5dc12b56a0d22f26",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-2-Clause",
+        "url": "https://opensource.org/licenses/BSD-2-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.commonmark:commonmark-parent:0.24.0",
+      "pomSha256": "3de689b14f6fbd80b70deace59e8724f35f35e1429c716fdf0f368a036b3d348",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.commonmark:commonmark-ext-gfm-tables:0.24.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-2-Clause",
+        "url": "https://opensource.org/licenses/BSD-2-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.commonmark:commonmark-parent:0.24.0",
+      "pomSha256": "3de689b14f6fbd80b70deace59e8724f35f35e1429c716fdf0f368a036b3d348",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.commonmark:commonmark-ext-task-list-items:0.24.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-2-Clause",
+        "url": "https://opensource.org/licenses/BSD-2-Clause"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.commonmark:commonmark-parent:0.24.0",
+      "pomSha256": "3de689b14f6fbd80b70deace59e8724f35f35e1429c716fdf0f368a036b3d348",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains:annotations:23.0.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains:annotations:23.0.0",
+      "pomSha256": "c9490f655132328df2cfbcfdf743f53fc3916d6c1d10437175a6ca6e3a67771c",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.9.6",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.9.6",
+      "pomSha256": "2d4bd1fdb4de7f92fd05d6afe5859908938bcc15ec8ac36b29f69f2f50bed5fb",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop:1.1.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop:1.1.0",
+      "pomSha256": "6f20273d595b0c5609e9ce0249a17d7a86b1c8684bb1cfda21ad1a7c95329115",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.androidx.savedstate:savedstate-compose-desktop:1.3.6",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.androidx.savedstate:savedstate-compose-desktop:1.3.6",
+      "pomSha256": "449b0a1adac1517ab713314840ddaf52acbf873eac856083b2e2d21813cfd09f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.animation:animation-core-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.animation:animation-core-desktop:1.12.0",
+      "pomSha256": "3331439778da93b669070d24730b6cdc331c4f95fe2d2f241bafdc320d873119",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.animation:animation-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.animation:animation-desktop:1.12.0",
+      "pomSha256": "3472f07e8f47719b4365914f0b24ae5a28c1e8fb93c3ab1dab575e6b42beb359",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.desktop:desktop-jvm:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.desktop:desktop-jvm:1.12.0",
+      "pomSha256": "7f5ab409bfeded7a1a65f014b04e3104ef077c6ff97c96b4c6a68aaf7d2fdf58",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.foundation:foundation-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.foundation:foundation-desktop:1.12.0",
+      "pomSha256": "73ec609849b7119ebada7ab767bdf1f0270cb2a0e10a89171b51d14a41772d1a",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.foundation:foundation-layout-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.foundation:foundation-layout-desktop:1.12.0",
+      "pomSha256": "ca5b46ffec92b7a3c9054a11e177b1098482849cd1929bd88e1ddaa0c31c1672",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.material:material-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.material:material-desktop:1.12.0",
+      "pomSha256": "55835882765a26d0c52e9c49076ea80c8bda734071ec57ec79d281c0e2c370a4",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.material:material-ripple-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.material:material-ripple-desktop:1.12.0",
+      "pomSha256": "aa2a70e2035329245228c851b44fb97a4587c355f4682551b6ca91e9a86c9382",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.runtime:runtime-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.runtime:runtime-desktop:1.12.0",
+      "pomSha256": "7c7217828728d711729358904822f7e5c4a632007ace0172d30d4bf594796800",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.runtime:runtime-saveable-desktop:1.12.0",
+      "pomSha256": "bf69dc79f19dd9a6816584ec11807b95dac9d4851566d5bdb4d155ed00e4bdfa",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-desktop:1.12.0",
+      "pomSha256": "d4547b48ae2627cd9778bd9f344dd8eb2591896072724a799589f5c7a27a5ba3",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-geometry-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-geometry-desktop:1.12.0",
+      "pomSha256": "05c4069f94ec4b55cd23063560acae34d453b16f51217259d5b152f1c2a6d659",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-graphics-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-graphics-desktop:1.12.0",
+      "pomSha256": "3d32f898bf853454896f04aefd0b95368107eed1f983e3896b06095e661c7ad3",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-text-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-text-desktop:1.12.0",
+      "pomSha256": "d7355724757e6d4b50b85e475edc6c41133ee402effe02e762e6614fb816ead2",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-tooling-preview-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-tooling-preview-desktop:1.12.0",
+      "pomSha256": "10c977af4d523846acfb9cdf241ec2aaa25196d1bdd0add5379750f5e18a61ba",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-unit-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-unit-desktop:1.12.0",
+      "pomSha256": "c10f633cdedf50b1bf79ffe886f816b800da296cbd8a9cab9cbc3f8e431ebae5",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.compose.ui:ui-util-desktop:1.12.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.compose.ui:ui-util-desktop:1.12.0",
+      "pomSha256": "fa8dca9c1e975a7cfaae4b1e5c079e60b7426e52bad21d3b496d67ade240d866",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.3.20",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.3.20",
+      "pomSha256": "c83c02d9a7e2e954730491c33c2f1dc03c27662e27b566ec2b44d2d018639b98",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10",
+      "pomSha256": "c7fa67c7961320b89d85a3ca59a2e18c2c65850845595dcae4b46af6945edcd5",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10",
+      "pomSha256": "5f4b94dd3065a7764c37fa15de2ad6d81f40d59f8cb33f17d181c6384fb7a72e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlinx:atomicfu-jvm:0.28.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlinx:atomicfu-jvm:0.28.0",
+      "pomSha256": "dd7fad5d5d4b21ca9db0788750b0997ba1db6882ded86e5212f5c83fc51facec",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2",
+      "pomSha256": "658f576b96c832e7382406adb197d64d8e2e97de10e96dfa3700decfa2a60def",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2",
+      "pomSha256": "cedfb4322bb9715917ae698209ea12df388aba5895cbbad1c56722b61e8443c0",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+      "pomSha256": "446655e8d43828bfbb387ce9d151a9371a3092b48b909e80606b53fc58979e28",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
+      "pomSha256": "d665d6b41fe058f666a6f386ad2e49cc101ef8fd2eefefefcbc111e91ee82436",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.runtime:jbr-api:1.9.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.runtime:jbr-api:1.9.0",
+      "pomSha256": "33b96c50bedc72a8ab55f7f37d237c5fe330ba05af31164778a1a980fd4ddc4f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.skiko:skiko-awt:0.150.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.skiko:skiko-awt:0.150.1",
+      "pomSha256": "fa677fbdc2a4912957856b5caee82d7461e464f92fde664cce9c6091dca3dfb6",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.1",
+    "platforms": [
+      "linux-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.1",
+      "pomSha256": "dade4c68646d59e7dad084e520afc84805b85676146851c44eaca2fc9cc48fa8",
+      "source": "https://repo.maven.apache.org/maven2/org/jetbrains/skiko/skiko-awt-runtime-linux-x64/0.150.1/skiko-awt-runtime-linux-x64-0.150.1.pom"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-macos-arm64:0.150.1",
+    "platforms": [
+      "macos-arm64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-macos-arm64:0.150.1",
+      "pomSha256": "324cbf758371744c11c75087f785b5000432349604dda34e7c05255dfcc14469",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-windows-x64:0.150.1",
+    "platforms": [
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jetbrains.skiko:skiko-awt-runtime-windows-x64:0.150.1",
+      "pomSha256": "4c3a64ad9d96614291c05d6ff7c74e4e6237d76aa593c630d2589c6db7fdd89a",
+      "source": "https://repo.maven.apache.org/maven2/org/jetbrains/skiko/skiko-awt-runtime-windows-x64/0.150.1/skiko-awt-runtime-windows-x64-0.150.1.pom"
+    }
+  },
+  {
+    "coordinate": "org.jsoup:jsoup:1.23.2",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The MIT License",
+        "url": "https://jsoup.org/license"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jsoup:jsoup:1.23.2",
+      "pomSha256": "3ff28beafd484e9c345e0749d697d2aa31f29ace54b5d4da4e8375e6d8fe1802",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.jspecify:jspecify:1.0.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.jspecify:jspecify:1.0.1",
+      "pomSha256": "55b38bf1a7b1d8ea518cf2f4f3ae9aaa236e61bbf0b6bd31ffb49753a059dd5e",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.ow2.asm:asm:9.7.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "BSD-3-Clause",
+        "url": "https://asm.ow2.io/license.html"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.ow2.asm:asm:9.7.1",
+      "pomSha256": "7229b03b30a73ee91008072d9e4569a51d8547fae8c50f527841aef4c1b0baa8",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.reactivestreams:reactive-streams:1.0.4",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT-0",
+        "url": "https://spdx.org/licenses/MIT-0.html"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.reactivestreams:reactive-streams:1.0.4",
+      "pomSha256": "54ba23d87a2d438540c99ef8794a0856fc573a256b498678283c3c67ef18ada8",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.slf4j:slf4j-api:2.0.17",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT",
+        "url": "https://opensource.org/license/mit"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.slf4j:slf4j-bom:2.0.17",
+      "pomSha256": "f78d27b642b4b886eb839fc102b5cd9fe7f30f37599ffe68185be4e1609031e9",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.slf4j:slf4j-nop:2.0.17",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "MIT",
+        "url": "https://opensource.org/license/mit"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.slf4j:slf4j-bom:2.0.17",
+      "pomSha256": "f78d27b642b4b886eb839fc102b5cd9fe7f30f37599ffe68185be4e1609031e9",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.snakeyaml:snakeyaml-engine:3.0.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.snakeyaml:snakeyaml-engine:3.0.1",
+      "pomSha256": "03559cfc71af8ef4af83385d25d93bf38dfc7a43169b83defc70acdfde14b6d9",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.tomlj:tomlj:1.1.1",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.tomlj:tomlj:1.1.1",
+      "pomSha256": "1393089af1f9260c004c22313197cae9db1385ccbb30499a82d5a931d1762f66",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.xerial:sqlite-jdbc:3.49.1.0",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.xerial:sqlite-jdbc:3.49.1.0",
+      "pomSha256": "09fbfea30d3d386fad03a84a71f96142108075ea33daa034e51eb7a02e4bfa80",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "org.yaml:snakeyaml:2.3",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "Apache License, Version 2.0",
+        "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "org.yaml:snakeyaml:2.3",
+      "pomSha256": "0f5a265a06331b0049e352be32ca322de18b17f3d4dbb70635d40da692e3582f",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "tools.jackson.core:jackson-core:3.1.10",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "tools.jackson.core:jackson-core:3.1.10",
+      "pomSha256": "b56329d70f9975568f26fdc7d7d3201be5f373254fc78032497e31f55ba08fd1",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "tools.jackson.core:jackson-databind:3.1.10",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "tools.jackson.core:jackson-databind:3.1.10",
+      "pomSha256": "c067d5e9eacfc6e7a1fca0d6400b915522538c4e930ffdc5101665165474eb75",
+      "source": "local Gradle POM cache"
+    }
+  },
+  {
+    "coordinate": "tools.jackson.dataformat:jackson-dataformat-yaml:3.1.10",
+    "platforms": [
+      "linux-x64",
+      "macos-arm64",
+      "windows-x64"
+    ],
+    "declaredLicenses": [
+      {
+        "name": "The Apache Software License, Version 2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0.txt"
+      }
+    ],
+    "licenseSource": {
+      "coordinate": "tools.jackson.dataformat:jackson-dataformat-yaml:3.1.10",
+      "pomSha256": "bbe19e2ca03ad08cd93f74a20c9d423703e9605a02a6bfbbcb8c4952cf5bd122",
+      "source": "local Gradle POM cache"
+    }
+  }
+]

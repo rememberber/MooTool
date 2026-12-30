@@ -1,0 +1,37 @@
+Engineering candidate review status — not legal certification or public release
+
+Actual distribution includes separately mapped runtime JARs and five protoc
+native helpers. Original artifact SHA-256 and shipped JAR SHA-256 are distinct:
+Compose repacks libraries and extracts the target's native Skiko library.
+Original embedded notices remain in the shipped JARs and are also exported
+as exact, deduplicated, readable bytes. Every shipped JAR is accounted for.
+
+Source-family license/NOTICE files were retrieved from exact upstream tags,
+or exact Maven source archives. The common Apache 2.0 text is included where
+declared. Source archives with no notice entries were independently checked;
+this does not prove the upstream project has no additional NOTICE file.
+The 1.9.10 kotlin-stdlib-jdk7/jdk8 transition JARs contain only a manifest and
+module-info; the Guava listenablefuture 9999 compatibility artifact has only
+manifest/Maven metadata. Their POM Apache declarations and canonical license
+are included. JSR305's exact source also contains a Brian Goetz 2005 JCIP
+CC-BY 2.5 header; retain the original author attribution and legal code.
+
+Native protoc 4.29.3 corresponds to protobuf v29.3. Its source pins abseil
+4a2c63365eff8823a5221db86ef490e828306f9d and jsoncpp
+9059f5cad030ba11d37818847443a53918c327b1 and vendors utf8_range.
+Their license texts are included without claiming all are linked into each
+helper. Confirm the actual build/link dependency notices before public release.
+
+Skiko v0.150.1 uses JetBrains Skia m150-1f14f1166a. Both upstream license
+texts and Skiko NOTICE are included. Native Skia's complete transitive
+third-party license aggregation per platform is still a RELEASE BLOCKER.
+Do not interpret the Skiko and Skia root licenses as complete coverage.
+
+The OpenJDK runtime contains the actual 16 module-specific legal directories
+and their checksummed files. Official exact Temurin 21.0.13.1+2 corresponding
+source archive metadata is included. Before public distribution, confirm
+the applicable GPL source distribution route and make corresponding source
+available under those terms (not merely assert a link is sufficient).
+No Apple notarization, third-party legal certification or public release
+claim. Review native Skiko/Skia, protoc, SQLite, JNA/Bouncy Castle and JDK
+source/notice obligations for final redistribution based on exact media.

@@ -4,6 +4,7 @@ import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfi
 from contextlib import nullcontext
 from candidate_installer import EXT,verify_installer,image_inventory
 from verify_windows_icon import verify_pe_icon
+from verify_packaged_redistribution import verify_redistribution
 
 def hashes(stream):
     h=hashlib.sha256(); j=hashlib.sha512(); size=0
@@ -72,6 +73,7 @@ def main():
                 "runId":os.getenv("GITHUB_RUN_ID"),"runAttempt":os.getenv("GITHUB_RUN_ATTEMPT"),"job":os.getenv("GITHUB_JOB"),
                 "runner":os.getenv("RUNNER_OS"),"architecture":os.getenv("RUNNER_ARCH"),
                 "tests":tests,"nativeSignedRestartVerified":restart_verified,"runtimeInventory":{"bytes":inv_size,"sha256":inv_sha},"nativeArchive":{"name":archive.name,"bytes":size,"sha256":sha,"sha512":sha512,"verifiedFiles":len(rows),"published":False}}
+        report["redistribution"]=verify_redistribution(image,a.platform,inventory,root)
         if a.platform=="windows-x64":
             report["windowsBrandIcon"]=verify_pe_icon(image/"MooTool Next Compose.exe",root)
         if installer_report is not None:

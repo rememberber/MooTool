@@ -2,6 +2,10 @@
 
 import java.util.concurrent.TimeUnit
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import groovy.json.JsonOutput
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -175,6 +179,73 @@ configurations.named("desktopRuntimeClasspath") {
     resolutionStrategy.activateDependencyLocking()
 }
 
+// Copy platform resources once, and make the exact resolved artifacts' legal
+// notices accessible as ordinary files in every native distribution. The
+// resolved SHA-256 remains separate from the transformed, packaged JAR SHA.
+val nativeResourcesDir = layout.buildDirectory.dir("generated/native-app-resources")
+val prepareRedistributionResources by tasks.registering(Sync::class) {
+    val runtime = configurations.named("desktopRuntimeClasspath")
+    from(rootProject.layout.projectDirectory.dir("resources"))
+    into(nativeResourcesDir)
+    inputs.files(runtime, protocHelpers)
+    doLast {
+        val legal = nativeResourcesDir.get().asFile.resolve("common/redistribution")
+        require(legal.resolve("MOOTOOL-LICENSE.txt").isFile)
+        val embedded = legal.resolve("embedded").apply { mkdirs() }
+        val noticePattern = Regex("(?i)(^|/)(license|notice|copying|copyright|dependencies)([._-].*)?$")
+        fun digest(bytes: ByteArray, algorithm: String = "SHA-256"): String =
+            MessageDigest.getInstance(algorithm).digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val records = runtime.get().incoming.artifacts.artifacts.map { artifact ->
+            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                ?: error("Unexpected non-Maven desktop runtime artifact: ${artifact.id}")
+            val file = artifact.file
+            require(file.extension == "jar") { "Unexpected desktop artifact type: ${file.name}" }
+            val raw = file.readBytes()
+            val suffix = MessageDigest.getInstance("MD5").digest(raw).joinToString("") { (it.toInt() and 255).toString(16) }
+            val notices = ZipFile(file).use { zip ->
+                zip.entries().asSequence().filter {
+                    !it.isDirectory && (noticePattern.containsMatchIn(it.name) ||
+                        it.name.contains("/licenses/", ignoreCase = true))
+                }.map { entry ->
+                    require(entry.size in 0..(1024L * 1024)) { "Invalid notice size: ${entry.name}" }
+                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                    require(bytes.size.toLong() == entry.size)
+                    val sha = digest(bytes)
+                    val target = embedded.resolve("$sha.txt")
+                    if (target.exists()) require(target.readBytes().contentEquals(bytes))
+                    else target.writeBytes(bytes)
+                    mapOf("entry" to entry.name, "bytes" to bytes.size, "sha256" to sha, "file" to "embedded/$sha.txt")
+                }.sortedBy { it["entry"].toString() }.toList()
+            }
+            mapOf("id" to "${id.group}:${id.module}:${id.version}", "sourceName" to file.name,
+                "sourceBytes" to raw.size, "sourceSha256" to digest(raw),
+                "packagedNameHint" to "${file.nameWithoutExtension}-$suffix.jar", "notices" to notices)
+        }.sortedBy { it["id"].toString() }
+        legal.resolve("source-artifacts.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(records)) + "\n")
+        val helpers = protocHelpers.incoming.artifacts.artifacts.map { artifact ->
+            val id = artifact.id.componentIdentifier as? ModuleComponentIdentifier
+                ?: error("Unexpected protoc source key")
+            val file = artifact.file
+            val entry = "helpers/" + file.name.replace(Regex("^protoc-$protocVersion-"), "protoc-").removeSuffix(".exe")
+            val bytes = file.readBytes()
+            require(id.group == "com.google.protobuf" && id.module == "protoc" && id.version == protocVersion)
+            mapOf("id" to "${id.group}:${id.module}:${id.version}", "sourceName" to file.name,
+                "entry" to entry, "bytes" to bytes.size, "sha256" to digest(bytes))
+        }.sortedBy { it["entry"].toString() }
+        require(helpers.size == protocClassifiers.size)
+        legal.resolve("native-helpers.json").writeText(JsonOutput.prettyPrint(JsonOutput.toJson(helpers)) + "\n")
+    }
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(prepareRedistributionResources) }
+// Compose 1.12's createDistributable did not invalidate on changed appResources
+// bytes in an actual incremental build. Bind generated legal/resource bytes to
+// the native packaging tasks; never publish a stale installer or OTA.
+tasks.matching { it.name in setOf("createDistributable", "packageDmg", "packageMsi", "packageDeb", "packageRpm") }
+    .configureEach {
+        dependsOn(prepareRedistributionResources)
+        inputs.dir(nativeResourcesDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+
 compose.desktop {
     application {
         mainClass = "com.rememberber.mootool.next.compose.MainKt"
@@ -197,7 +268,7 @@ compose.desktop {
                 "jdk.accessibility",
                 "jdk.charsets"
             )
-            appResourcesRootDir.set(rootProject.layout.projectDirectory.dir("resources"))
+            appResourcesRootDir.set(nativeResourcesDir)
             macOS {
                 bundleID = p7MacBundleId
                 dockName = "MooTool Next Compose"
