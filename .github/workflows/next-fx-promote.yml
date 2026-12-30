@@ -17,7 +17,10 @@ on:
         type: string
         required: true
       draft_id:
-        description: Existing exact-commit draft ID (stage only)
+        description: Existing exact-commit draft ID (stage or trusted local ARM prepare)
+        type: string
+      arm_receipt_b64:
+        description: Base64 compact explicitly accepted local ARM receipt, only after official zero-step capacity cancellation
         type: string
       manifest_b64:
         description: Base64 unsigned canonical manifest returned by prepare (stage only)
@@ -33,7 +36,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   prepare:
-    if: inputs.mode == 'prepare' && github.repository == 'rememberber/MooTool' && github.ref == 'refs/heads/master'
+    if: inputs.mode == 'prepare' && inputs.arm_receipt_b64 == '' && github.repository == 'rememberber/MooTool' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,6 +50,34 @@ jobs:
           CANDIDATE: ${{ inputs.candidate_commit }}
           VERSION: ${{ inputs.version }}
         run: python3 next-fx/scripts/promote-candidate.py prepare --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --output prepared
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-fx-unsigned-manifest-${{ inputs.candidate_commit }}
+          path: prepared/next-fx-update-manifest.txt
+          if-no-files-found: error
+          retention-days: 7
+  prepare-local-arm:
+    if: inputs.mode == 'prepare' && inputs.arm_receipt_b64 != '' && github.repository == 'rememberber/MooTool' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Draft assets require repository push access even for download.
+    # The prepare path has no mutation operation.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify capacity-only fallback and exact draft ARM bytes, prepare unsigned manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          CANDIDATE: ${{ inputs.candidate_commit }}
+          VERSION: ${{ inputs.version }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          ARM_RECEIPT_B64: ${{ inputs.arm_receipt_b64 }}
+        run: python3 next-fx/scripts/promote-candidate.py prepare --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --draft-id "$DRAFT_ID" --arm-receipt-b64 "$ARM_RECEIPT_B64" --output prepared
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: next-fx-unsigned-manifest-${{ inputs.candidate_commit }}
@@ -77,4 +108,5 @@ jobs:
           DRAFT_ID: ${{ inputs.draft_id }}
           MANIFEST_B64: ${{ inputs.manifest_b64 }}
           SIGNATURE_B64: ${{ inputs.signature_b64 }}
-        run: python3 next-fx/scripts/promote-candidate.py stage --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --draft-id "$DRAFT_ID" --manifest-b64 "$MANIFEST_B64" --signature-b64 "$SIGNATURE_B64"
+          ARM_RECEIPT_B64: ${{ inputs.arm_receipt_b64 }}
+        run: python3 next-fx/scripts/promote-candidate.py stage --run-id "$RUN_ID" --commit "$CANDIDATE" --version "$VERSION" --draft-id "$DRAFT_ID" --manifest-b64 "$MANIFEST_B64" --signature-b64 "$SIGNATURE_B64" --arm-receipt-b64 "$ARM_RECEIPT_B64"
