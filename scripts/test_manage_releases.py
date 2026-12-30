@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
@@ -87,6 +88,29 @@ class ManageReleasesTests(unittest.TestCase):
             self.assertEqual(updated["products"]["java"]["status"], "legacy")
             self.assertEqual(len(updated["products"]["next-electron"]["releases"]), 1)
             self.assertIn("独立更新", updated["products"]["next-electron"]["releases"][0]["notes"])
+
+    def test_compact_evidence_registry_matches_original_file_hashes(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root=Path(tmp_dir)
+            self.write_electron_project(root,"1.0.0")
+            assets=root/"assets"; assets.mkdir()
+            self.write_complete_electron_assets(assets,"1.0.0")
+            manifest=root/"update-manifest.json"
+            original={"schemaVersion":1,"products":{"next-electron":{"status":"active","releases":[]}}}
+            manifest.write_text(json.dumps(original))
+            expected=update_electron_manifest(root,manifest,assets,"next-electron-v1.0.0")
+            rows=[]
+            for asset in assets.iterdir():
+                data=asset.read_bytes()
+                rows.append({"name":asset.name,"bytes":len(data),"sha512":hashlib.sha512(data).hexdigest()})
+                asset.unlink()
+            manifest.write_text(json.dumps(original))
+            evidence={"repository":"rememberber/MooTool","product":"electron","tag":"next-electron-v1.0.0","version":"1.0.0","assets":rows}
+            actual=update_electron_manifest(root,manifest,assets,"next-electron-v1.0.0",evidence=evidence)
+            self.assertEqual(expected,actual)
+            evidence["version"]="1.0.1"
+            with self.assertRaises(ValueError):
+                update_electron_manifest(root,manifest,assets,"next-electron-v1.0.0",evidence=evidence)
 
     def test_manifest_update_rejects_malformed_existing_release(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

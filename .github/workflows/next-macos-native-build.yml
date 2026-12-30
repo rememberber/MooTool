@@ -3,14 +3,20 @@ on:
   push:
     paths:
       - 'next-macos-native/**'
+      - '!next-macos-native/README.md'
       - '.github/workflows/next-macos-native-build.yml'
     tags:
       - 'next-macos-native-v*'
   pull_request:
     paths:
       - 'next-macos-native/**'
+      - '!next-macos-native/README.md'
       - '.github/workflows/next-macos-native-build.yml'
   workflow_dispatch:
+# Cancel only superseded source-branch checks; preserve explicit candidates and tags.
+concurrency:
+  group: next-macos-native-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 permissions:
   contents: read
 jobs:
@@ -32,6 +38,9 @@ jobs:
         working-directory: next-macos-native
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Validate native product version
         env:
           NATIVE_REF_TYPE: ${{ github.ref_type }}
@@ -86,9 +95,28 @@ jobs:
           for ext in dmg zip; do cp "dist/$NATIVE_ARCH/MooTool-Next-macOS-Native-$version-mac-$NATIVE_ARCH.$ext" "$target/"; done
           cp "dist/$NATIVE_ARCH/build-info.json" "dist/verify-package-$version-$NATIVE_ARCH.log" "$target/"
       - uses: actions/upload-artifact@v4
+        id: candidate_archive
         with:
           name: MooTool-Next-macOS-Native-${{ matrix.arch }}-${{ github.sha }}
+          compression-level: 0
           path: next-macos-native/dist/candidate-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record compact CI evidence
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ steps.candidate_archive.outputs.artifact-id }}
+          CANDIDATE_DIGEST: ${{ steps.candidate_archive.outputs.artifact-digest }}
+        run: |
+          python scripts/ci_release_evidence.py record --product native --platform "${{ matrix.arch }}" --version "$(tr -d "[:space:]" < next-macos-native/VERSION)" --directory "next-macos-native/dist/candidate-${{ matrix.arch }}" --output ci-evidence/evidence.json --artifact-id "$CANDIDATE_ID" --artifact-digest "sha256:$CANDIDATE_DIGEST"
+      - name: Upload compact CI evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-native-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
           if-no-files-found: error
           retention-days: 14
 # Candidate checks never publish or update a release registry. Separate explicit

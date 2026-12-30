@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'next-tauri/**'
+      - '!next-tauri/README.md'
+      - '!next-tauri/README_en.md'
+      - '!next-tauri/README_ja.md'
       - '.github/workflows/next-tauri-ci.yml'
       - '.github/workflows/next-tauri-release.yml'
       - '.github/workflows/next-tauri-promote-update.yml'
@@ -16,6 +19,9 @@ on:
       - 'codex/**'
     paths:
       - 'next-tauri/**'
+      - '!next-tauri/README.md'
+      - '!next-tauri/README_en.md'
+      - '!next-tauri/README_ja.md'
       - '.github/workflows/next-tauri-ci.yml'
       - '.github/workflows/next-tauri-release.yml'
       - '.github/workflows/next-tauri-promote-update.yml'

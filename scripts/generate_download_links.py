@@ -69,7 +69,11 @@ def find_installer(assets: Iterable[Path], version: str, target_label: str, suff
 
 
 def match_assets(assets_dir: Path, version: str) -> list[AssetMatch]:
-    assets = list_assets(assets_dir)
+    return match_asset_names(list_assets(assets_dir), version)
+
+
+def match_asset_names(assets: Iterable[Path], version: str) -> list[AssetMatch]:
+    assets = list(assets)
     matches: list[AssetMatch] = []
 
     for platform_key, target_labels in PLATFORM_RULES.items():

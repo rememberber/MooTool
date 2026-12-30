@@ -4,10 +4,12 @@ on:
     branches: [master]
     paths:
       - 'next-cpui/**'
+      - '!next-cpui/README.md'
       - '.github/workflows/next-cpui-ci.yml'
   pull_request:
     paths:
       - 'next-cpui/**'
+      - '!next-cpui/README.md'
       - '.github/workflows/next-cpui-ci.yml'
   workflow_dispatch:
     inputs:
@@ -17,6 +19,10 @@ on:
         default: all
         type: choice
         options: [all, macos-15, macos-15-intel, windows-latest, ubuntu-latest]
+# Cancel only superseded source-branch checks; preserve explicit candidates and tags.
+concurrency:
+  group: next-cpui-ci-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 permissions:
   contents: read
 jobs:
@@ -154,9 +160,28 @@ jobs:
           esac
           python3 scripts/dependency-inventory.py --target "$triple" --output dist/candidate/dependency-inventory.json
       - name: Upload CI candidate (not a release)
+        id: candidate_archive
         uses: actions/upload-artifact@v4
         with:
           name: cpui-${{ matrix.os }}-${{ github.sha }}
+          compression-level: 0
           path: next-cpui/dist/candidate/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record compact CI evidence
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ steps.candidate_archive.outputs.artifact-id }}
+          CANDIDATE_DIGEST: ${{ steps.candidate_archive.outputs.artifact-digest }}
+        run: |
+          python scripts/ci_release_evidence.py record --product cpui --platform "${{ matrix.os }}" --version "$(python -c 'import tomllib;print(tomllib.load(open("next-cpui/Cargo.toml","rb"))["package"]["version"])')" --directory "next-cpui/dist/candidate" --output ci-evidence/evidence.json --artifact-id "$CANDIDATE_ID" --artifact-digest "sha256:$CANDIDATE_DIGEST"
+      - name: Upload compact CI evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-cpui-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
           if-no-files-found: error
           retention-days: 14

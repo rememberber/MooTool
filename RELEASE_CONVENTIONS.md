@@ -157,3 +157,45 @@ Release 标题：MooTool Next Electron 1.0.0
 ```
 
 该版本不占用、删除或重建历史 Java tag `v1.0.0`，也不表示 Java 版本升级为 2.0.0。两个 `1.0.0` 属于不同产品线，可以在同一仓库中独立存在。
+
+## CI release evidence and avoiding full artifact transfers
+
+Routine release acceptance should read the small evidence report, not download
+installers to a developer computer simply to repeat SHA verification. The
+following command reads the report from the exact current GitHub Actions
+attempt, verifies the report archive's GitHub SHA-256, the repository/workflow,
+source SHA, platform job and required successful verification steps. For
+published releases it also independently checks the tag, immutable release ID,
+exact public asset IDs, sizes and GitHub SHA-256 digests. Each report carries
+SHA-256 and SHA-512 of the actual files evaluated in CI.
+
+```bash
+python scripts/ci_release_evidence.py check \
+  --product classic --platform all --version 2.0.3 \
+  --commit EXPECTED_40_HEX_SOURCE_COMMIT --run EXACT_GITHUB_RUN_ID
+```
+
+Use `electron` or `tauri` with `--platform all` for the other official
+publication workflows. For candidate-only CPUI and Flutter, request each
+runner (`macos-15`, `macos-15-intel`, `windows-latest`, `ubuntu-latest`);
+for Native, request `arm64` and `x86_64`. The reports bind the candidate
+archive ID/digest to the same successful job, not a signature or authorization
+to publish. Candidate collectors still retrieve exact bytes when signing
+requires them. A missing/expired report or digest, stale run attempt, failed
+verification, mutated or extra asset, or mismatched edition/version/SHA must
+fail closed. No local fallback is represented as hosted CI success.
+
+Classic download-link promotion consumes the same-run verified report rather
+than downloading full packages again. Electron registry promotion consumes
+the tiny signed metadata and exact evidence, reconstructs the signed
+eight-asset manifest, and independently verifies its Ed25519 signature.
+Existing Tauri signature checks and exact-candidate reuse remain intact.
+Manual historical Classic append and actual package installation/smoke tests
+continue to require their original files. Older releases without a report
+remain subject to their original verification process.
+
+Routine README-only changes do not trigger complete CPUI/Flutter/Native/Tauri
+source builds; release notes, licenses, feature baseline documents and actual
+product code still do. Superseded source checks can cancel, but explicitly
+requested candidates and tag builds remain independent. Already-compressed
+installers are uploaded without a redundant archive compression pass.

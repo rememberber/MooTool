@@ -28,6 +28,7 @@ env:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   prepare:
@@ -208,6 +209,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mootool-next-electron-${{ matrix.target }}
+          compression-level: 0
           path: next/release-assets/*
           if-no-files-found: error
           retention-days: 14
@@ -299,6 +301,20 @@ jobs:
           fail_on_unmatched_files: true
           files: release-assets/*
 
+      - name: Record compact CI evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/ci_release_evidence.py record --product electron --platform "all" --version "${{ needs.prepare.outputs.version }}" --directory "release-assets" --output ci-evidence/evidence.json
+      - name: Upload compact CI evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-electron-all-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
+          if-no-files-found: error
+          retention-days: 14
+
   publish-update-manifest:
     name: Update next-electron manifest on master
     if: github.event_name == 'push'
@@ -324,12 +340,11 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Download packaged assets
+      - name: Download only the signed update metadata
         uses: actions/download-artifact@v4
         with:
-          pattern: mootool-next-electron-*
+          name: mootool-next-electron-signed-metadata
           path: release-assets
-          merge-multiple: true
 
       - name: Verify tag-era signature and public assets before promoting the Electron product
         env:
@@ -338,12 +353,13 @@ jobs:
         run: |
           source_dir="$RUNNER_TEMP/electron-release-source"
           git worktree add --detach "$source_dir" "${{ github.ref_name }}"
-          node "$source_dir/next/scripts/sign-electron-release.mjs" "$PWD/release-assets" "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}" --verify
-          node "$source_dir/next/scripts/verify-electron-publication.mjs" "$PWD/release-assets" "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}"
+          python "$source_dir/scripts/ci_release_evidence.py" check --product electron --platform all --version "${{ needs.prepare.outputs.version }}" --commit "$GITHUB_SHA" --run "$GITHUB_RUN_ID" --inside-release-promotion > verified-evidence.json
+          node "$source_dir/next/scripts/sign-electron-release.mjs" "$PWD/release-assets" "${{ needs.prepare.outputs.version }}" "${{ github.ref_name }}" --verify --verified-evidence "$PWD/verified-evidence.json"
           python -u "$source_dir/scripts/manage_releases.py" update-electron-manifest \
             --project-root "$source_dir" \
             --manifest "$PWD/update-manifest.json" \
             --assets-dir "$PWD/release-assets" \
+            --verified-evidence "$PWD/verified-evidence.json" \
             --tag "${{ github.ref_name }}"
           git worktree remove "$source_dir"
 

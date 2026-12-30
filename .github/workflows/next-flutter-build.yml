@@ -5,12 +5,14 @@ on:
     branches: [master]
     paths:
       - 'next-flutter/**'
+      - '!next-flutter/README.md'
       - '.github/workflows/next-flutter-build.yml'
     tags:
       - 'next-flutter-v*'
   pull_request:
     paths:
       - 'next-flutter/**'
+      - '!next-flutter/README.md'
       - '.github/workflows/next-flutter-build.yml'
   workflow_dispatch:
     inputs:
@@ -28,6 +30,10 @@ on:
 
 # Source/tag checks are not authority to publish. A separate reviewed signing
 # and release promotion will be needed after the actual platform gates pass.
+# Cancel only superseded source-branch checks; preserve explicit candidates and tags.
+concurrency:
+  group: next-flutter-build-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
 permissions:
   contents: read
 
@@ -127,9 +133,11 @@ jobs:
                   file.with_name(file.name+'.'+alg).write_text(f'{h.hexdigest()}  {file.name}\n',encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
+        id: candidate_archive
         if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.package)
         with:
           name: next-flutter-${{ matrix.os }}-${{ github.sha }}
+          compression-level: 0
           path: |
             next-flutter/dist/*.dmg
             next-flutter/dist/*.zip
@@ -138,5 +146,24 @@ jobs:
             next-flutter/dist/*.AppImage
             next-flutter/dist/*.sha256
             next-flutter/dist/*.sha512
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record compact CI evidence
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.package)
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ steps.candidate_archive.outputs.artifact-id }}
+          CANDIDATE_DIGEST: ${{ steps.candidate_archive.outputs.artifact-digest }}
+        run: |
+          python scripts/ci_release_evidence.py record --product flutter --platform "${{ matrix.os }}" --version "$(python -c 'import re,pathlib;print(re.search(r"^version:\s*([0-9][^\s+]+)",pathlib.Path("next-flutter/pubspec.yaml").read_text(),re.M).group(1))')" --directory "next-flutter/dist" --output ci-evidence/evidence.json --artifact-id "$CANDIDATE_ID" --artifact-digest "sha256:$CANDIDATE_DIGEST"
+      - name: Upload compact CI evidence
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.package)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-flutter-${{ matrix.os }}-attempt-${{ github.run_attempt }}
+          path: ci-evidence/evidence.json
           if-no-files-found: error
           retention-days: 14
