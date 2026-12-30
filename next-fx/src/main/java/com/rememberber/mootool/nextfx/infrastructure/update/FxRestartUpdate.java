@@ -135,7 +135,7 @@ public final class FxRestartUpdate {
                 Files.copy(file,lib.resolve(artifact),LinkOption.NOFOLLOW_LINKS);
             }
             save(plan);
-            String cp=stage.resolve("helper.jar")+File.pathSeparator+lib.resolve("*");
+            String cp=stage.resolve("helper.jar")+File.pathSeparator+lib.resolve("jna-jpms-5.19.1.jar")+File.pathSeparator+lib.resolve("jna-platform-jpms-5.19.1.jar");
             var command=List.of(helperJava(stage,platform).toString(),"-Djava.awt.headless=true","--enable-native-access=ALL-UNNAMED","-cp",cp,FxUpdateHelper.class.getName(),stage.toString());
             helper=cleanProcess(command,stage).redirectErrorStream(true).redirectOutput(stage.resolve(LOG).toFile()).start();
             long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(120);

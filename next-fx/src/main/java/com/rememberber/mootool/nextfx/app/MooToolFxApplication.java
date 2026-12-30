@@ -40,23 +40,50 @@ public final class MooToolFxApplication extends Application {
         MainWindow window = new MainWindow(services, stage);
         window.attach();
         var icon = MooToolFxApplication.class.getResource("/icons/icon.png");
-        if (icon != null) {
+        // macOS already uses the verified native bundle icon. Do not ask Glass to
+        // install an additional per-window icon before the initial native window.
+        if (icon != null && !System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("mac")) {
             stage.getIcons().add(new Image(icon.toExternalForm()));
         }
-        if(replacing)stage.getScene().getRoot().setDisable(true);
-        if(replacing)System.out.println("FX restart: showing disabled candidate window");
-        stage.show();
-        if(replacing){
-            System.out.println("FX restart: candidate window shown");
-            services.executors().io().execute(()->{
-                try{
-                    com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.markReady(identity,paths,launchArgs);
-                    System.out.println("FX restart: signed candidate readiness receipt written");
-                    if(!com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.awaitCommit(launchArgs))throw new IllegalStateException("Restart commit not confirmed");
-                    Platform.runLater(()->{stage.getScene().getRoot().setDisable(false);services.updates().startAutomatic();});
-                }catch(Exception e){System.err.println("FX restart readiness failed: "+e.getMessage());Platform.runLater(Platform::exit);}
-            });
-        }else services.updates().startAutomatic();
+        if(!replacing){stage.show();services.updates().startAutomatic();return;}
+        // Block user events before showing the candidate, without applying disabled
+        // CSS to the entire scene before Glass creates the initial native peer.
+        // The native window is still noninteractive until the verified commit.
+        var scene=stage.getScene();
+        javafx.event.EventHandler<javafx.scene.input.InputEvent> blockInput=javafx.event.Event::consume;
+        scene.addEventFilter(javafx.scene.input.InputEvent.ANY,blockInput);
+        javafx.event.EventHandler<javafx.stage.WindowEvent> blockClose=javafx.event.Event::consume;
+        stage.addEventFilter(javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST,blockClose);
+        var shown=new java.util.concurrent.atomic.AtomicBoolean(false);
+        // On Intel virtual displays a genuine native show previously stalled inside
+        // Glass. Capture stack frames if it happens again; never fake readiness.
+        Thread.ofVirtual().name("restart-window-watchdog").start(()->{
+            try{Thread.sleep(15000);}catch(InterruptedException e){return;}
+            if(!shown.get()){
+                System.err.println("FX restart: native window show still pending");
+                Thread.getAllStackTraces().entrySet().stream()
+                    .filter(e->e.getKey().getName().contains("JavaFX")||e.getKey().getName().contains("Quantum")||e.getKey().getName().equals("main"))
+                    .forEach(e->{System.err.println(e.getKey().getName()+" "+e.getKey().getState());for(var frame:e.getValue())System.err.println("  "+frame);});
+            }
+        });
+        // Give Glass its initial event-loop turn before creating the window peer.
+        Platform.runLater(()->{
+            try{
+                System.out.println("FX restart: showing input-blocked candidate window");
+                stage.show();
+                if(!stage.isShowing())throw new IllegalStateException("Candidate window not showing");
+                shown.set(true);System.out.println("FX restart: candidate window shown");
+                scene.getRoot().setDisable(true);
+                services.executors().io().execute(()->{
+                    try{
+                        com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.markReady(identity,paths,launchArgs);
+                        System.out.println("FX restart: signed candidate readiness receipt written");
+                        if(!com.rememberber.mootool.nextfx.infrastructure.update.FxRestartUpdate.awaitCommit(launchArgs))throw new IllegalStateException("Restart commit not confirmed");
+                        Platform.runLater(()->{scene.getRoot().setDisable(false);scene.removeEventFilter(javafx.scene.input.InputEvent.ANY,blockInput);stage.removeEventFilter(javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST,blockClose);services.updates().startAutomatic();});
+                    }catch(Exception e){System.err.println("FX restart readiness failed: "+e.getMessage());Platform.runLater(Platform::exit);}
+                });
+            }catch(Exception e){System.err.println("FX restart window failed: "+e.getMessage());Platform.exit();}
+        });
     }
 
     @Override
