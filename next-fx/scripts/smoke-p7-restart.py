@@ -3,6 +3,7 @@
 import hashlib, json, os, pathlib, plistlib, shutil, sqlite3, subprocess, sys, tempfile, time, zipfile
 import platform as native_platform
 from contextlib import closing
+from fixture_process import await_file_release
 
 root=pathlib.Path(__file__).resolve().parent.parent
 fixture=root/"scripts/fixtures/update"
@@ -148,6 +149,8 @@ def case(tmp,classes,fail):
                     try:
                         lines=p.read_text().splitlines();stop_owned(int(lines[i]),lines[i+1],target)
                     except (ValueError,IndexError):pass
+        db=profile/"data/MooToolNextFX.db"
+        if db.is_file():await_file_release(db)
 def main():
     # Keep only synthetic failure evidence on failure; successful fixture directories and ephemeral key removed.
     with tempfile.TemporaryDirectory(prefix="next-fx-update-fixture-") as directory:

@@ -35,7 +35,7 @@ jobs:
           cache-dependency-path: next-fx/pom.xml
       - name: Compile, unit tests and runtime JARs
         if: runner.os != 'Windows'
-        run: ./mvnw -B --no-transfer-progress clean verify
+        run: bash scripts/maven-verify-ci.sh
       - name: Compile, unit tests and runtime JARs (Windows)
         if: runner.os == 'Windows'
         run: .\mvnw.cmd -B --no-transfer-progress clean verify

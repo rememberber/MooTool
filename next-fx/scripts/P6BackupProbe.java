@@ -16,6 +16,18 @@ class P6BackupProbe {
             try(var result=statement.executeQuery()){return result.next()?result.getString(1):null;}
         }
     }
+    static void stopOwned(Process process)throws Exception{
+        if(!process.isAlive())return;
+        if(System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("win")){
+            // Exact Process created in this fixture, never search by process name.
+            var kill=new ProcessBuilder("taskkill","/PID",Long.toString(process.pid()),"/T","/F").redirectErrorStream(true).start();
+            if(!kill.waitFor(20,TimeUnit.SECONDS)){kill.destroyForcibly();throw new IllegalStateException("Owned recovery process termination timed out");}
+            if(kill.exitValue()!=0&&process.isAlive())throw new IllegalStateException("Owned recovery process termination failed");
+            require(process.waitFor(15,TimeUnit.SECONDS),"Owned recovery process did not exit");
+        }else{
+            process.destroy();if(!process.waitFor(8,TimeUnit.SECONDS)){process.destroyForcibly();process.waitFor();}
+        }
+    }
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args[0]).toRealPath(),launcher=Path.of(args[1]).toRealPath();
         var identity=ProductIdentity.load(ProductIdentity.Profile.RELEASE);
@@ -51,15 +63,15 @@ class P6BackupProbe {
                 Path secondLog=root.resolve("duplicate.log");
                 var second=new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(secondLog.toFile()).start();
                 try{
-                    require(second.waitFor(15,TimeUnit.SECONDS)&&second.exitValue()!=0&&Files.readString(secondLog).contains("already in use"),"recovery lock not enforced");
-                }finally{if(second.isAlive()){second.destroyForcibly();second.waitFor();}}
+                    require(second.waitFor(15,TimeUnit.SECONDS)&&second.exitValue()==3&&Files.readString(secondLog).contains("already in use"),"recovery lock not enforced");
+                }finally{stopOwned(second);}
                 require(child.isAlive(),"first recovered instance stopped");
                 System.out.println("Packaged P6 online WAL snapshot, exact verified archive, isolated recovery launch + profile lock, source writable PASS");
             }catch(Exception failure){
                 if(Files.isRegularFile(log))System.err.println(Files.readString(log));
                 throw failure;
             }finally{
-                if(child.isAlive()){child.destroy();if(!child.waitFor(8,TimeUnit.SECONDS)){child.destroyForcibly();child.waitFor();}}
+                stopOwned(child);
             }
         }
         try(var files=Files.list(root)){require(files.noneMatch(f->f.getFileName().toString().startsWith(".next-fx-")),"staging leak");}

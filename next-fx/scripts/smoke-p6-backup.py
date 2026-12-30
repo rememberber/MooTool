@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise recovery using the candidate package's own runtime and launcher."""
 import argparse, os, pathlib, subprocess, tempfile
+from fixture_process import await_file_release
 
 def main():
     p = argparse.ArgumentParser()
@@ -24,6 +25,8 @@ def main():
     env = {k:v for k,v in os.environ.items() if k.upper() not in {"JAVA_TOOL_OPTIONS","_JAVA_OPTIONS","JDK_JAVA_OPTIONS","CLASSPATH"}}
     with tempfile.TemporaryDirectory(prefix="mootool-fx-p6-") as root:
         subprocess.run([str(java), "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-cp", cp, str(source), root, str(launcher)], env=env, check=True, timeout=90)
+        for db in pathlib.Path(root).rglob("MooToolNextFX.db"):
+            await_file_release(db)
 
 if __name__ == "__main__":
     main()

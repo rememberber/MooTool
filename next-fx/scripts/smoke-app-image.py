@@ -3,20 +3,32 @@
 import argparse
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from fixture_process import await_file_release
 
 def stop(process):
     if process.poll() is None:
-        process.terminate()
-        try: process.wait(timeout=8)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+        if os.name == "nt":
+            # Popen owns this exact fixture launcher. Windows TerminateProcess only
+            # targets that process; terminate its launched child tree as well.
+            result = subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                    capture_output=True, text=True, timeout=20)
+            if result.returncode and process.poll() is None:
+                raise RuntimeError(f"Owned fixture termination failed: {result.stderr}")
+            process.wait(timeout=15)
+        else:
+            process.terminate()
+            try: process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
 
 def main():
     parser=argparse.ArgumentParser()
@@ -60,6 +72,7 @@ def main():
                         print(f"{name}: {path.read_text(errors='replace')[-8192:]}")
                 raise
             finally: stop(first)
+        if db.is_file(): await_file_release(db)
 
 if __name__=="__main__":
     main()
