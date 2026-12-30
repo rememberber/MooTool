@@ -9,7 +9,7 @@ object CodeRunHistoryRestore {
         val runtime = meta?.runtime?.takeIf { it.isNotBlank() }?.let(CodeRunHistoryMetadata::parseRuntime)
             ?: inferRuntimeFromSummary(item.summary)
         applyRuntimeTab(session, runtime)
-        session.editor(runtime).setText(item.input, recordUndo = false)
+        if(meta?.metadataOnly!=true)session.editor(runtime).setText(item.input, recordUndo = false)
         session.error = ""
     }
 

@@ -110,7 +110,7 @@ class HostEngineTest {
             check(system.toFile().setWritable(false))
             check(locked.toFile().setWritable(false))
         } else {
-            Files.createDirectory(system.resolveSibling("${system.fileName}.tmp-${ProcessHandle.current().pid()}"))
+            Files.setAttribute(system,"dos:readonly",true)
         }
         val config = HostApplyConfig(
             systemPath = system,
@@ -125,5 +125,23 @@ class HostEngineTest {
         }
         assertEquals(HostErrorCode.PERMISSION, error.code)
         assertEquals(before, system.readText())
+        if(!Files.getFileStore(locked).supportsFileAttributeView("posix"))Files.setAttribute(system,"dos:readonly",false)
+    }
+    @Test fun reviewedHostRestorationExactBytesAndSymlinkGuard() {
+        val root=Files.createTempDirectory("compose-host-reviewed-")
+        val path=root.resolve("hosts");val initial="127.0.0.1 initial.local\r\n\r\n";path.writeText(initial)
+        val config=HostApplyConfig(path,root.resolve("backups"),false,false,OsFamily.Mac)
+        val reviewed=HostEngine.readSystem(config)
+        val changed=HostEngine.apply(config,"127.0.0.1 new.local",reviewed.fileFingerprint)
+        assertEquals(initial,java.nio.file.Path.of(changed.backupPath!!).readText())
+        assertEquals(HostErrorCode.CONFLICT,assertFailsWith<HostException>{HostEngine.apply(config,"127.0.0.1 stale.local",reviewed.fileFingerprint)}.code)
+        HostEngine.restore(config,changed.backupPath!!,changed.system.fileFingerprint)
+        assertEquals(initial,path.readText());assertEquals(initial,java.nio.file.Path.of(changed.backupPath!!).readText())
+        val linked=root.resolve("linked")
+        val supported=runCatching{Files.createSymbolicLink(linked,path)}.isSuccess
+        if(supported){
+            assertFailsWith<Exception>{HostEngine.readSystem(config.copy(systemPath=linked))}
+            assertEquals(initial,path.readText())
+        }
     }
 }

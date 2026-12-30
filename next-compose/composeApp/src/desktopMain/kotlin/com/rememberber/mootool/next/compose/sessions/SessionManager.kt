@@ -1529,7 +1529,8 @@ data class NetSessionSnapshot(
 )
 
 class NetSession {
-    val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var commandScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var commandHandle:com.rememberber.mootool.next.compose.domain.NetCommandHandle?=null
     var ipv4: String = "127.0.0.1"
     var longValue: String = "2130706433"
     var pingTarget: String = "127.0.0.1"
@@ -1559,6 +1560,8 @@ class NetSession {
         ipv4Addresses = ipv4Addresses,
         ipv6Addresses = ipv6Addresses
     )
+
+    fun privatePersistenceSnapshot():NetSessionSnapshot=NetSessionSnapshot()
 
     fun restore(snapshot: NetSessionSnapshot) {
         ipv4 = snapshot.ipv4
@@ -1601,6 +1604,9 @@ class VariablesSession {
     var editorValue: String = ""
     var targetScope: EnvPersistScope = EnvPersistScope.User
     var deleteKey: String = ""
+    var deleteScope: EnvPersistScope? = null
+    var deleteReview: EnvSnapshot? = null
+    var editorReview: EnvSnapshot? = null
     var lastBackup: String = ""
     var lastDiff: String = ""
 
@@ -1653,6 +1659,8 @@ class HostSession {
     var systemWritable: Boolean = false
     var systemFingerprint: String = ""
     var applyConfirm: Boolean = false
+    var applyContent: String = ""
+    var applyRestore: Boolean = false
     var applyDiff: String = ""
     var deleteConfirm: Boolean = false
     var renameOpen: Boolean = false
@@ -1748,6 +1756,7 @@ class HttpSession {
     var timeoutMs: Int = 30_000
     var sending: Boolean = false
     var requestId: String = ""
+    var requestCancellation = java.util.concurrent.atomic.AtomicBoolean(false)
     var response: HttpResponseResult? = null
     var previousResponse: HttpResponseResult? = null
     var notice: String = ""
@@ -1814,6 +1823,12 @@ class HttpSession {
         )
     }
 
+    /** New snapshots retain only non-sensitive presentation preferences; old snapshots remain untouched. */
+    fun privatePersistenceSnapshot(): HttpSessionSnapshot = HttpSessionSnapshot(
+        method=method.name,bodyType=bodyType.takeIf{it in HttpEngine.BODY_TYPES}?:"application/json",requestTab=requestTab.name.lowercase(),
+        responseTab=responseTab.name.lowercase(),timeoutMs=timeoutMs
+    )
+
     fun restore(snapshot: HttpSessionSnapshot) {
         selectedId = snapshot.selectedId
         name = snapshot.name
@@ -1865,7 +1880,7 @@ class HardwareSession {
 
     fun snapshotState(): HardwareSessionSnapshot = HardwareSessionSnapshot(
         tab = tab.name.lowercase(),
-        revealSensitive = revealSensitive
+        revealSensitive = false
     )
 
     fun restore(snapshot: HardwareSessionSnapshot) {
@@ -1878,7 +1893,7 @@ data class TranslationSessionSnapshot(
     val tab: String = "translate",
     val source: String = "",
     val target: String = "",
-    val autoEnabled: Boolean = true,
+    val autoEnabled: Boolean = false,
     val wordQuery: String = "",
     val historyQuery: String = "",
     val selectedWordId: String = "",
@@ -1893,9 +1908,10 @@ class TranslationSession {
     var tab: TranslationTab = TranslationTab.Translate
     var source: String = ""
     var target: String = ""
-    var autoEnabled: Boolean = true
+    var autoEnabled: Boolean = false
     var translating: Boolean = false
     var requestId: String = ""
+    var requestCancellation = java.util.concurrent.atomic.AtomicBoolean(false)
     var sequence: Int = 0
     var restoredSource: String? = null
     var providerUsed: String = ""
@@ -1929,11 +1945,13 @@ class TranslationSession {
         wordTargetLang = wordTargetLang
     )
 
+    fun privatePersistenceSnapshot():TranslationSessionSnapshot = TranslationSessionSnapshot(tab=tab.name.lowercase(),autoEnabled=false,wordSourceLang=wordSourceLang,wordTargetLang=wordTargetLang)
+
     fun restore(snapshot: TranslationSessionSnapshot) {
         tab = TranslationTab.entries.find { it.name.equals(snapshot.tab, ignoreCase = true) } ?: TranslationTab.Translate
         source = snapshot.source.take(TranslationEngine.MAX_TEXT_UNITS)
         target = snapshot.target.take(TranslationEngine.MAX_TEXT_UNITS)
-        autoEnabled = snapshot.autoEnabled
+        autoEnabled = false
         wordQuery = snapshot.wordQuery
         historyQuery = snapshot.historyQuery
         selectedWordId = snapshot.selectedWordId
@@ -2165,6 +2183,7 @@ class CodeRunSession {
     var running: Boolean = false
     var detecting: Boolean = false
     var requestId: String = ""
+    var requestCancellation = java.util.concurrent.atomic.AtomicBoolean(false)
     var result: CodeRunResult? = null
     var error: String = ""
     var historyOpen: Boolean = false
@@ -2611,7 +2630,7 @@ class SessionManager(private val store: SessionStore) {
     fun netSession(): NetSession {
         netSessionCache?.let { return it }
         val session = NetSession()
-        store.load(ToolId.Net.id)?.let { raw ->
+        (store.load("net-private-v2")?:store.load(ToolId.Net.id))?.let { raw ->
             runCatching { jsonCodec.decodeFromString<NetSessionSnapshot>(raw) }
                 .getOrNull()
                 ?.let(session::restore)
@@ -2621,12 +2640,11 @@ class SessionManager(private val store: SessionStore) {
     }
 
     fun persistNet() {
-        store.save(ToolId.Net.id, jsonCodec.encodeToString(netSession().snapshot()))
+        store.save("net-private-v2", jsonCodec.encodeToString(netSession().privatePersistenceSnapshot()))
     }
 
     fun cancelNetCommands() {
-        netSessionCache?.commandScope?.cancel()
-        netSessionCache?.running = null
+        netSessionCache?.let{it.commandHandle?.cancel();it.commandHandle=null;it.commandScope.cancel();it.commandScope=CoroutineScope(SupervisorJob()+Dispatchers.IO);it.running=null}
     }
 
     fun variablesSession(): VariablesSession {
@@ -2664,7 +2682,7 @@ class SessionManager(private val store: SessionStore) {
     fun httpSession(): HttpSession {
         httpSessionCache?.let { return it }
         val session = HttpSession()
-        store.load(ToolId.Http.id)?.let { raw ->
+        (store.load("http-private-v2") ?: store.load(ToolId.Http.id))?.let { raw ->
             runCatching { jsonCodec.decodeFromString<HttpSessionSnapshot>(raw) }
                 .getOrNull()
                 ?.let(session::restore)
@@ -2674,19 +2692,21 @@ class SessionManager(private val store: SessionStore) {
     }
 
     fun persistHttp() {
-        store.save(ToolId.Http.id, jsonCodec.encodeToString(httpSession().snapshotState()))
+        store.save("http-private-v2", jsonCodec.encodeToString(httpSession().privatePersistenceSnapshot()))
     }
 
     fun cancelHttp() {
         val session = httpSessionCache ?: return
+        session.requestCancellation.set(true)
         if (session.requestId.isNotBlank()) HttpEngine.cancel(session.requestId)
+        session.requestId = ""
         session.sending = false
     }
 
     fun translationSession(): TranslationSession {
         translationSessionCache?.let { return it }
         val session = TranslationSession()
-        store.load(ToolId.Translation.id)?.let { raw ->
+        (store.load("translation-private-v2") ?: store.load(ToolId.Translation.id))?.let { raw ->
             runCatching { jsonCodec.decodeFromString<TranslationSessionSnapshot>(raw) }
                 .getOrNull()
                 ?.let(session::restore)
@@ -2696,12 +2716,13 @@ class SessionManager(private val store: SessionStore) {
     }
 
     fun persistTranslation() {
-        store.save(ToolId.Translation.id, jsonCodec.encodeToString(translationSession().snapshotState()))
+        store.save("translation-private-v2", jsonCodec.encodeToString(translationSession().privatePersistenceSnapshot()))
     }
 
     fun cancelTranslation() {
         val session = translationSessionCache ?: return
-        if (session.requestId.isNotBlank()) TranslationEngine.cancel(session.requestId)
+        session.requestCancellation.set(true)
+        if (session.requestId.isNotBlank()) { TranslationEngine.cancel(session.requestId); com.rememberber.mootool.next.compose.domain.OfficialTranslation.cancel(session.requestId) }
         session.requestId = ""
         session.translating = false
     }
@@ -2725,6 +2746,7 @@ class SessionManager(private val store: SessionStore) {
     fun cancelCodeRun() {
         CodeRunWiringPresentation.cancelAllRuns()
         val session = codeRunSessionCache ?: return
+        session.requestCancellation.set(true)
         session.requestId = ""
         session.running = false
     }
@@ -2794,7 +2816,7 @@ class SessionManager(private val store: SessionStore) {
     }
 
     private inline fun <reified T> decodeToolState(toolId: ToolId): T? =
-        store.load(toolId.id)?.let { raw ->
+        (when(toolId){ToolId.Net->store.load("net-private-v2");ToolId.Http->store.load("http-private-v2");ToolId.Translation->store.load("translation-private-v2");else->null}?:store.load(toolId.id))?.let { raw ->
             runCatching { jsonCodec.decodeFromString<T>(raw) }.getOrNull()
         }
 

@@ -61,6 +61,7 @@ class NetCommandHandle {
         if (cancelled.get()) runCatching { process.destroyForcibly() }
     }
 
+    internal fun release(socket:Socket){sockets.remove(socket)}
     internal fun register(socket: Socket) {
         sockets.add(socket)
         if (cancelled.get()) runCatching { socket.close() }
@@ -201,7 +202,7 @@ object NetEngine {
     ): String {
         if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
         return when (action) {
-            NetworkAction.Resolve -> resolve(target, handle)
+            NetworkAction.Resolve -> resolve(target, timeoutMs, handle)
             NetworkAction.Whois -> queryWhois(normalizeWhoisTarget(target), timeoutMs, handle, onChunk)
             NetworkAction.PingRange -> scanIpRange(target, timeoutMs, handle)
             NetworkAction.PortScan -> scanPorts(normalizeHostTarget(target), ports, timeoutMs, handle)
@@ -214,7 +215,7 @@ object NetEngine {
 
     internal fun normalizeHostTarget(value: String?): String {
         val target = value?.trim().orEmpty()
-        if (target.isEmpty() || target.length > 253 || !HOST_PATTERN.matches(target)) {
+        if (target.isEmpty() || target.length > 253 || target.startsWith("-") || target.startsWith(".") || !HOST_PATTERN.matches(target)) {
             throw NetException(NetworkErrorCode.INVALID_TARGET, "INVALID_TARGET")
         }
         return target
@@ -222,33 +223,41 @@ object NetEngine {
 
     internal fun normalizeWhoisTarget(value: String?): String {
         val target = value?.trim()?.lowercase().orEmpty()
-        if (target.isEmpty() || target.length > 253 || !WHOIS_PATTERN.matches(target)) {
+        if (target.isEmpty() || target.length > 253 || target.startsWith("-") || target.startsWith(".") || !WHOIS_PATTERN.matches(target)) {
             throw NetException(NetworkErrorCode.INVALID_TARGET, "INVALID_TARGET")
         }
         return target
     }
 
-    private fun resolve(target: String?, handle: NetCommandHandle): String {
-        val host = normalizeHostTarget(target)
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        val addresses = try {
-            InetAddress.getAllByName(host)
-        } catch (error: UnknownHostException) {
-            throw NetException(NetworkErrorCode.COMMAND_FAILED, error.message ?: host)
-        }
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        if (addresses.isEmpty()) throw NetException(NetworkErrorCode.COMMAND_FAILED, "No addresses")
-        return addresses.joinToString("\n") { address ->
-            val family = if (address is Inet6Address) "IPv6" else "IPv4"
-            "${address.hostAddress}\t$family"
-        }
+    // DNS APIs may block in OS resolver even after interruption. At most two outstanding
+    // daemon lookups, caller returns on deadline/cancel, no unbounded worker creation.
+    private val resolverSlots=java.util.concurrent.Semaphore(2)
+    private fun lookup(host:String,deadline:Long,handle:NetCommandHandle):Array<InetAddress>{
+        if(!resolverSlots.tryAcquire())throw NetException(NetworkErrorCode.COMMAND_FAILED,"Resolver busy")
+        val task=java.util.concurrent.FutureTask{InetAddress.getAllByName(host).take(64).toTypedArray()}
+        Thread({try{task.run()}finally{resolverSlots.release()}},"net-dns").apply{isDaemon=true;start()}
+        try{
+            while(true){
+                if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED")
+                val remaining=deadline-System.nanoTime();if(remaining<=0)throw NetException(NetworkErrorCode.TIMEOUT,"TIMEOUT")
+                try{return task.get(minOf(50,TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)),TimeUnit.MILLISECONDS)}
+                catch(_:java.util.concurrent.TimeoutException){}
+                catch(_:java.util.concurrent.ExecutionException){throw NetException(NetworkErrorCode.COMMAND_FAILED,"Host lookup failed")}
+            }
+        }finally{if(!task.isDone)task.cancel(true)}
+    }
+    private fun resolve(target:String?,timeoutMs:Int,handle:NetCommandHandle):String {
+        val host=normalizeHostTarget(target)
+        val addresses=lookup(host,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong()),handle)
+        if(addresses.isEmpty())throw NetException(NetworkErrorCode.COMMAND_FAILED,"No addresses")
+        return addresses.joinToString("\n"){address->"${address.hostAddress}\t${if(address is Inet6Address)"IPv6" else "IPv4"}"}
     }
 
     private suspend fun scanIpRange(value: String?, timeoutMs: Int, handle: NetCommandHandle): String {
         val addresses = parseIpv4Range(value)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
         val reachable = concurrentMap(addresses, IP_RANGE_CONCURRENCY, handle, deadline) { address ->
-            pingOnce(address, minOf(timeoutMs, 800), handle)
+            pingOnce(address, remaining(deadline,800,handle), handle)
         }.filter { it.reachable }.map { it.address }
         return buildString {
             append("Reachable hosts: ${reachable.size} / ${addresses.size}\n\n")
@@ -258,9 +267,10 @@ object NetEngine {
 
     private suspend fun scanPorts(host: String, portSpec: String?, timeoutMs: Int, handle: NetCommandHandle): String {
         val ports = parsePortSpec(portSpec)
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        val address=lookup(host,deadline,handle).firstOrNull()?:throw NetException(NetworkErrorCode.COMMAND_FAILED,"No addresses")
         val results = concurrentMap(ports, PORT_SCAN_CONCURRENCY, handle, deadline) { port ->
-            port to probePort(host, port, minOf(timeoutMs, 500), handle)
+            port to probePort(address, port, remaining(deadline,500,handle), handle)
         }
         val openPorts = results.filter { it.second }.map { it.first }
         val lines = openPorts.map { port ->
@@ -273,184 +283,68 @@ object NetEngine {
         }
     }
 
-    private fun pingOnce(address: String, timeoutMs: Int, handle: NetCommandHandle): PingOnceResult {
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        val command = pingOnceCommand(address, timeoutMs)
+    private fun remaining(deadline:Long,cap:Int,handle:NetCommandHandle):Int {
+        if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED")
+        val remaining=deadline-System.nanoTime()
+        if(remaining<=0)throw NetException(NetworkErrorCode.TIMEOUT,"TIMEOUT")
+        return minOf(cap.toLong(),TimeUnit.NANOSECONDS.toMillis(remaining).coerceAtLeast(1)).toInt()
+    }
+    private fun pingOnce(address:String,timeoutMs:Int,handle:NetCommandHandle):PingOnceResult {
+        val command=pingOnceCommand(address,timeoutMs)
         return try {
-            val process = startProcess(command.first, command.second)
-            handle.register(process)
-            drainQuietly(process)
-            val finished = process.waitFor((timeoutMs + 1_000).toLong(), TimeUnit.MILLISECONDS)
-            if (handle.isCancelled()) {
-                process.destroyForcibly()
-                throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
+            val result=BoundedSystemCommand.run(listOf(command.first)+command.second,timeoutMs.toLong(),65536,handle::isCancelled,nativeCharset())
+            PingOnceResult(address,result.exit==0)
+        }catch(e:IOException){if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED");if(e.message=="TIMEOUT")PingOnceResult(address,false) else throw NetException(classify(e),"Ping failed")}
+    }
+    private fun probePort(host:InetAddress,port:Int,timeoutMs:Int,handle:NetCommandHandle):Boolean {
+        if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED")
+        val socket=Socket();handle.register(socket)
+        return try{socket.connect(InetSocketAddress(host,port),timeoutMs);true}
+        catch(_:IOException){if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED");false}
+        finally{runCatching{socket.close()};handle.release(socket)}
+    }
+
+    private fun queryWhois(target:String,timeoutMs:Int,handle:NetCommandHandle,onChunk:(String)->Unit):String {
+        val deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        val budget=AtomicInteger(MAX_OUTPUT_BYTES)
+        val first=whoisServerQuery("whois.iana.org",target,deadline,budget,handle)
+        val referral=WHOIS_REFERRAL.find(first)?.groupValues?.get(1)?.lowercase(java.util.Locale.ROOT)
+        if(referral.isNullOrBlank()||referral=="whois.iana.org"){onChunk(first);return first}
+        if(!validWhoisReferral(referral))throw NetException(NetworkErrorCode.INVALID_TARGET,"Unsafe WHOIS referral")
+        val result=whoisServerQuery(referral,target,deadline,budget,handle);onChunk(result);return result
+    }
+    internal fun validWhoisReferral(host:String):Boolean=host.length<=253&&host.split('.').size>=2&&host.split('.').all{it.length in 1..63&&it.first().isLetterOrDigit()&&it.last().isLetterOrDigit()&&it.all{c->c in 'a'..'z'||c in '0'..'9'||c=='-'}}&&host.substringAfterLast('.').any{it in 'a'..'z'}
+    internal fun publicReferralAddress(a:InetAddress):Boolean {
+        if(a.isAnyLocalAddress||a.isLoopbackAddress||a.isLinkLocalAddress||a.isSiteLocalAddress||a.isMulticastAddress)return false
+        val b=a.address.map{it.toInt() and 255}
+        if(b.size==4){val x=b[0];val y=b[1];return x in 1..223&&x!=127&&x!=10&&!(x==100&&y in 64..127)&&!(x==169&&y==254)&&!(x==172&&y in 16..31)&&!(x==192&&(y==168||y==0||y==2))&&!(x==198&&(y in 18..19||y==51&&b[2]==100))&&!(x==203&&y==0&&b[2]==113)}
+        return b.size==16&&b[0] in 0x20..0x3f&&!(b[0]==0x20&&b[1]==1&&b[2]==0x0d&&b[3]==0xb8)
+    }
+    private fun whoisServerQuery(server:String,target:String,deadline:Long,budget:AtomicInteger,handle:NetCommandHandle):String{
+        val addresses=lookup(server,deadline,handle)
+        if(addresses.isEmpty()||addresses.any{!publicReferralAddress(it)})throw NetException(NetworkErrorCode.INVALID_TARGET,"Unsafe WHOIS server")
+        val socket=Socket();handle.register(socket)
+        try{
+            socket.connect(InetSocketAddress(addresses.first(),43),remaining(deadline,120000,handle))
+            socket.getOutputStream().write("$target\r\n".toByteArray(Charsets.US_ASCII));socket.getOutputStream().flush()
+            val output=java.io.ByteArrayOutputStream();val block=ByteArray(8192)
+            while(true){
+                socket.soTimeout=remaining(deadline,120000,handle)
+                val n=socket.getInputStream().read(block);if(n<0)break
+                if(budget.addAndGet(-n)<0)throw NetException(NetworkErrorCode.COMMAND_FAILED,"WHOIS aggregate output limit")
+                output.write(block,0,n)
             }
-            if (!finished) {
-                process.destroyForcibly()
-                PingOnceResult(address, false)
-            } else {
-                PingOnceResult(address, process.exitValue() == 0)
-            }
-        } catch (error: NetException) {
-            throw error
-        } catch (_: Exception) {
-            PingOnceResult(address, false)
-        }
+            remaining(deadline,120000,handle)
+            return output.toByteArray().decodeToString().trim()
+        }catch(e:java.net.SocketTimeoutException){throw NetException(NetworkErrorCode.TIMEOUT,"TIMEOUT")}
+        catch(e:IOException){if(handle.isCancelled())throw NetException(NetworkErrorCode.ABORTED,"ABORTED");throw NetException(classify(e),"WHOIS request failed")}
+        finally{runCatching{socket.close()};handle.release(socket)}
     }
-
-    private fun probePort(host: String, port: Int, timeoutMs: Int, handle: NetCommandHandle): Boolean {
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        val socket = Socket()
-        handle.register(socket)
-        return try {
-            socket.connect(InetSocketAddress(host, port), timeoutMs.coerceAtLeast(100))
-            true
-        } catch (_: Exception) {
-            if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-            false
-        } finally {
-            runCatching { socket.close() }
-        }
-    }
-
-    private fun queryWhois(
-        target: String,
-        timeoutMs: Int,
-        handle: NetCommandHandle,
-        onChunk: (String) -> Unit
-    ): String {
-        val first = whoisServerQuery("whois.iana.org", target, timeoutMs, handle, onChunk)
-        val referral = WHOIS_REFERRAL.find(first)?.groupValues?.get(1)
-        if (referral.isNullOrBlank() || referral == "whois.iana.org") return first
-        return whoisServerQuery(referral, target, timeoutMs, handle, onChunk)
-    }
-
-    private fun whoisServerQuery(
-        server: String,
-        target: String,
-        timeoutMs: Int,
-        handle: NetCommandHandle,
-        onChunk: (String) -> Unit
-    ): String {
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        val socket = Socket()
-        handle.register(socket)
-        return try {
-            socket.soTimeout = timeoutMs
-            socket.connect(InetSocketAddress(server, 43), timeoutMs)
-            socket.getOutputStream().write("$target\r\n".toByteArray(Charsets.US_ASCII))
-            socket.getOutputStream().flush()
-            val buffer = StringBuilder()
-            val reader = socket.getInputStream().bufferedReader(Charsets.UTF_8)
-            val chars = CharArray(4096)
-            while (true) {
-                if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-                val n = reader.read(chars)
-                if (n < 0) break
-                val chunk = String(chars, 0, n)
-                buffer.append(chunk)
-                if (buffer.length > MAX_OUTPUT_BYTES) {
-                    throw NetException(NetworkErrorCode.COMMAND_FAILED, "WHOIS response exceeds 2 MB")
-                }
-                onChunk(chunk)
-            }
-            buffer.toString().trim()
-        } catch (error: NetException) {
-            throw error
-        } catch (error: java.net.SocketTimeoutException) {
-            throw NetException(NetworkErrorCode.TIMEOUT, "TIMEOUT")
-        } catch (error: IOException) {
-            throw NetException(classifyIo(error), error.message ?: server)
-        } finally {
-            runCatching { socket.close() }
-        }
-    }
-
-    private fun spawn(
-        file: String,
-        args: List<String>,
-        timeoutMs: Int,
-        handle: NetCommandHandle,
-        onChunk: (String) -> Unit
-    ): String {
-        if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        val process = startProcess(file, args)
-        handle.register(process)
-        val charset = nativeCharset()
-        val stdout = StringBuilder()
-        val stderr = StringBuilder()
-        val overflow = AtomicBoolean(false)
-        val stdoutThread = Thread({
-            readStream(process.inputStream, charset, stdout, stderr, overflow, process, onChunk)
-        }, "net-stdout").apply { isDaemon = true; start() }
-        val stderrThread = Thread({
-            readStream(process.errorStream, charset, stderr, stdout, overflow, process, onChunk)
-        }, "net-stderr").apply { isDaemon = true; start() }
-        val finished = process.waitFor(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        if (handle.isCancelled()) {
-            process.destroyForcibly()
-            joinReaders(stdoutThread, stderrThread)
-            throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-        }
-        if (!finished) {
-            process.destroyForcibly()
-            joinReaders(stdoutThread, stderrThread)
-            throw NetException(NetworkErrorCode.TIMEOUT, "TIMEOUT")
-        }
-        joinReaders(stdoutThread, stderrThread)
-        if (overflow.get()) throw NetException(NetworkErrorCode.COMMAND_FAILED, "Command output exceeds 2 MB")
-        val code = process.exitValue()
-        if (code != 0) {
-            val message = stderr.toString().trim().ifBlank { stdout.toString().trim() }
-                .ifBlank { "$file exited with code $code" }
-            throw NetException(NetworkErrorCode.COMMAND_FAILED, message)
-        }
-        return (stdout.ifBlank { stderr }).toString()
-    }
-
-    private fun readStream(
-        stream: java.io.InputStream,
-        charset: Charset,
-        self: StringBuilder,
-        other: StringBuilder,
-        overflow: AtomicBoolean,
-        process: Process,
-        onChunk: (String) -> Unit
-    ) {
-        stream.bufferedReader(charset).use { reader ->
-            val buf = CharArray(4096)
-            while (true) {
-                val n = reader.read(buf)
-                if (n < 0) break
-                val chunk = String(buf, 0, n)
-                synchronized(self) {
-                    if (self.length + other.length + chunk.length > MAX_OUTPUT_BYTES) {
-                        overflow.set(true)
-                        process.destroyForcibly()
-                        return
-                    }
-                    self.append(chunk)
-                }
-                onChunk(chunk)
-            }
-        }
-    }
-
-    private fun startProcess(file: String, args: List<String>): Process {
-        return try {
-            ProcessBuilder(listOf(file) + args).start()
-        } catch (error: IOException) {
-            throw NetException(classifyIo(error), error.message ?: file)
-        }
-    }
-
-    private fun drainQuietly(process: Process) {
-        Thread({ process.inputStream.use { it.copyTo(NullOutput) } }, "net-drain-out").apply { isDaemon = true; start() }
-        Thread({ process.errorStream.use { it.copyTo(NullOutput) } }, "net-drain-err").apply { isDaemon = true; start() }
-    }
-
-    private fun joinReaders(vararg threads: Thread) {
-        threads.forEach { runCatching { it.join(2_000) } }
+    private fun spawn(file:String,args:List<String>,timeoutMs:Int,handle:NetCommandHandle,onChunk:(String)->Unit):String {
+        val r=try{BoundedSystemCommand.run(listOf(file)+args,timeoutMs.toLong(),MAX_OUTPUT_BYTES,handle::isCancelled,nativeCharset())}
+            catch(e:IOException){throw NetException(classify(e),e.message?.take(256)?:"Command failed")}
+        if(r.exit!=0)throw NetException(NetworkErrorCode.COMMAND_FAILED,r.stderr.ifBlank{r.stdout}.take(4096).ifBlank{"Command failed"})
+        val result=r.stdout.ifBlank{r.stderr};onChunk(result);return result
     }
 
     private fun networkCommand(action: NetworkAction, target: String?): Pair<String, List<String>> {
@@ -545,9 +439,9 @@ object NetEngine {
                 launch {
                     while (true) {
                         if (handle.isCancelled()) throw NetException(NetworkErrorCode.ABORTED, "ABORTED")
-                        if (System.currentTimeMillis() >= deadlineMs) throw NetException(NetworkErrorCode.TIMEOUT, "TIMEOUT")
                         val index = next.getAndIncrement()
                         if (index >= values.size) return@launch
+                        if (System.nanoTime() >= deadlineMs) throw NetException(NetworkErrorCode.TIMEOUT, "TIMEOUT")
                         results[index] = mapper(values[index])
                     }
                 }

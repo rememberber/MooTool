@@ -103,12 +103,14 @@ internal fun NetSession.dismissModalOverlays() {
 
 internal fun VariablesSession.dismissModalOverlays() {
     editorOpen = false
+    editorValue = ""; editorReview = null; deleteKey = ""; deleteScope = null; deleteReview = null
 }
 
 internal fun HostSession.dismissModalOverlays() {
     historyOpen = false
     systemOpen = false
     applyConfirm = false
+    applyContent = ""; applyRestore = false
     deleteConfirm = false
     renameOpen = false
     profileContextMenuId = ""

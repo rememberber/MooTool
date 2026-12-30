@@ -66,7 +66,7 @@ object HardwareEngine {
     }
 
     fun displayValue(item: HardwareItem, revealSensitive: Boolean): String =
-        if (item.sensitive && !revealSensitive) mask(item.value) else item.value.ifBlank { "-" }
+        if (item.sensitive && !revealSensitive) if(item.value=="••••") item.value else mask(item.value) else item.value.ifBlank { "-" }
 
     fun plainText(snapshot: HardwareSnapshot, tab: HardwareTab, revealSensitive: Boolean, translate: (String) -> String): String {
         val groups = snapshot.sections[tab].orEmpty()
@@ -77,7 +77,7 @@ object HardwareEngine {
         }
     }
 
-    fun collect(loadSampleMs: Long = 200): HardwareSnapshot {
+    fun collect(loadSampleMs: Long = 200, revealSensitive: Boolean = false): HardwareSnapshot {
         val hardware = systemInfo.hardware
         val os = systemInfo.operatingSystem
         val processor = hardware.processor
@@ -89,10 +89,10 @@ object HardwareEngine {
         val physical = runCatching { processor.physicalProcessors }.getOrDefault(emptyList())
         val performance = physical.count { it.efficiency == 0 }
         val efficiency = physical.count { it.efficiency > 0 }
-        val disks = runCatching { hardware.diskStores }.getOrDefault(emptyList())
-        val fileStores = runCatching { os.fileSystem.fileStores }.getOrDefault(emptyList())
+        val disks = runCatching { hardware.diskStores.take(50) }.getOrDefault(emptyList())
+        val fileStores = runCatching { os.fileSystem.fileStores.take(50) }.getOrDefault(emptyList())
         val networks = runCatching {
-            hardware.networkIFs.also { ifs -> ifs.forEach { it.updateAttributes() } }
+            hardware.networkIFs.take(50)
         }.getOrDefault(emptyList())
         return HardwareSnapshot(
             collectedAt = collectedAt,
@@ -104,8 +104,8 @@ object HardwareEngine {
                         item("hardware.label.distribution", "${os.family} ${version.version}".trim()),
                         item("hardware.label.kernel", version.buildNumber),
                         item("hardware.label.architecture", System.getProperty("os.arch")),
-                        item("hardware.label.hostName", os.networkParams.hostName),
-                        HardwareItem("hardware.label.serial", computer.serialNumber.orEmpty().ifBlank { "-" }, sensitive = true),
+                        sensitive("hardware.label.hostName", revealSensitive) { os.networkParams.hostName },
+                        sensitive("hardware.label.serial", revealSensitive) { computer.serialNumber },
                         item("hardware.label.manufacturer", computer.manufacturer),
                         item("hardware.label.model", computer.model),
                         item("hardware.label.uptime", formatDuration(os.systemUptime)),
@@ -117,7 +117,7 @@ object HardwareEngine {
                         item("hardware.label.version", ProductIdentity.VERSION),
                         item("hardware.label.javaVersion", System.getProperty("java.version")),
                         item("hardware.label.jvm", System.getProperty("java.vm.name")),
-                        item("hardware.label.javaHome", System.getProperty("java.home"))
+                        sensitive("hardware.label.javaHome", revealSensitive) { System.getProperty("java.home") }
                     )
                 ),
                 HardwareTab.Cpu to listOf(
@@ -138,8 +138,8 @@ object HardwareEngine {
                     )
                 ),
                 HardwareTab.Memory to memoryGroup(memory),
-                HardwareTab.Storage to storageGroups(disks, fileStores),
-                HardwareTab.Network to networkGroups(networks)
+                HardwareTab.Storage to storageGroups(disks, fileStores, revealSensitive),
+                HardwareTab.Network to networkGroups(networks, revealSensitive)
             )
         )
     }
@@ -163,14 +163,14 @@ object HardwareEngine {
         )
     }
 
-    private fun storageGroups(disks: List<HWDiskStore>, fileStores: List<OSFileStore>): List<HardwareGroup> {
+    private fun storageGroups(disks: List<HWDiskStore>, fileStores: List<OSFileStore>, revealSensitive: Boolean): List<HardwareGroup> {
         val namedDisks = disks.map { disk ->
             HardwareGroup(
                 titleKey = disk.model.ifBlank { disk.name.ifBlank { "Disk" } },
                 items = listOf(
                     item("hardware.label.device", disk.name),
                     item("hardware.label.model", disk.model),
-                    HardwareItem("hardware.label.serial", disk.serial.orEmpty().ifBlank { "-" }, sensitive = true),
+                    sensitive("hardware.label.serial", revealSensitive) { disk.serial },
                     item("hardware.label.capacity", formatBytes(disk.size))
                 )
             )
@@ -178,9 +178,9 @@ object HardwareEngine {
         val fsGroups = fileStores.map { store ->
             val used = (store.totalSpace - store.usableSpace).coerceAtLeast(0)
             HardwareGroup(
-                titleKey = store.mount.ifBlank { store.name.ifBlank { store.type } },
+                titleKey = if(revealSensitive) store.mount.ifBlank { store.name.ifBlank { store.type } } else store.type.ifBlank { "hardware.group.storage" },
                 items = listOf(
-                    item("hardware.label.filesystem", store.name),
+                    sensitive("hardware.label.filesystem", revealSensitive) { store.name },
                     item("hardware.label.type", store.type),
                     item("hardware.label.total", formatBytes(store.totalSpace)),
                     item("hardware.label.used", formatBytes(used)),
@@ -196,25 +196,26 @@ object HardwareEngine {
         }
     }
 
-    private fun networkGroups(networks: List<NetworkIF>): List<HardwareGroup> {
+    private fun networkGroups(networks: List<NetworkIF>, revealSensitive: Boolean): List<HardwareGroup> {
         if (networks.isEmpty()) {
             return listOf(group("hardware.group.network", item("hardware.label.status", "-")))
         }
         return networks.map { nic ->
+            val measured = runCatching { nic.updateAttributes() }.getOrDefault(false)
             val speed = nic.speed
             HardwareGroup(
                 titleKey = nic.displayName.ifBlank { nic.name },
                 items = listOf(
                     item("hardware.label.interface", nic.name),
                     item("hardware.label.type", nic.ifType.toString().takeIf { it != "0" } ?: "-"),
-                    item("hardware.label.ipv4", nic.iPv4addr.firstOrNull()),
-                    item("hardware.label.ipv6", nic.iPv6addr.firstOrNull()),
-                    item("hardware.label.mac", nic.macaddr),
+                    sensitive("hardware.label.ipv4", revealSensitive) { nic.iPv4addr.firstOrNull() },
+                    sensitive("hardware.label.ipv6", revealSensitive) { nic.iPv6addr.firstOrNull() },
+                    sensitive("hardware.label.mac", revealSensitive) { nic.macaddr },
                     item("hardware.label.mtu", nic.mtu.takeIf { it > 0 }?.toString()),
                     item("hardware.label.speed", if (speed > 0) "${speed / 1_000_000} Mbps" else "-"),
                     item("hardware.label.status", nic.ifOperStatus?.toString() ?: "-"),
-                    item("hardware.label.received", formatBytes(nic.bytesRecv)),
-                    item("hardware.label.sent", formatBytes(nic.bytesSent))
+                    item("hardware.label.received", if(measured) formatBytes(nic.bytesRecv) else "-"),
+                    item("hardware.label.sent", if(measured) formatBytes(nic.bytesSent) else "-")
                 )
             )
         }
@@ -228,12 +229,17 @@ object HardwareEngine {
             Thread.currentThread().interrupt()
             return "-"
         }
+        val next = processor.systemCpuLoadTicks
+        if(previous.size != next.size || previous.indices.none { next[it] > previous[it] }) return "-"
         val load = processor.getSystemCpuLoadBetweenTicks(previous) * 100
-        return if (load.isNaN() || load < 0) "-" else String.format(Locale.US, "%.1f%%", load)
+        return if (!load.isFinite() || load !in 0.0..100.0) "-" else String.format(Locale.US, "%.1f%%", load)
     }
 
     private fun group(titleKey: String, vararg items: HardwareItem): HardwareGroup =
         HardwareGroup(titleKey, items.filter { it.value.isNotBlank() && it.value != "undefined" })
+
+    private fun sensitive(labelKey: String, reveal: Boolean, fetch: () -> String?): HardwareItem =
+        HardwareItem(labelKey, if(reveal) fetch().orEmpty().ifBlank { "-" }.take(2048) else "••••", true)
 
     private fun item(labelKey: String, value: String?): HardwareItem =
         HardwareItem(labelKey, if (value.isNullOrBlank()) "-" else value)

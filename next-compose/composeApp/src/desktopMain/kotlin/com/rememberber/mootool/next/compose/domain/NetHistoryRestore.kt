@@ -5,6 +5,7 @@ import com.rememberber.mootool.next.compose.sessions.NetSession
 
 object NetHistoryRestore {
     fun apply(session: NetSession, item: HistoryRecord) {
+        if(item.options==NetHistoryMetadata.METADATA_ONLY){session.notice=item.summary;return}
         session.output = item.output
         session.error = ""
         when (item.operation) {

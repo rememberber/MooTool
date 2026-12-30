@@ -24,6 +24,7 @@ object EnvSessionRestore {
         session.error = ""
         session.notice = ""
         session.editorOpen = false
+        session.editorValue="";session.editorReview=null;session.deleteReview=null;session.deleteScope=null
         session.deleteKey = ""
         session.lastBackup = ""
         session.lastDiff = ""

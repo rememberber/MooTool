@@ -20,8 +20,8 @@ object HardwareWiringPresentation {
         data class Failure(val error: Throwable) : CollectOutcome
     }
 
-    fun runCollect(loadSampleMs: Long = 200): CollectOutcome =
-        runCatching { HardwareEngine.collect(loadSampleMs) }.fold(
+    fun runCollect(loadSampleMs: Long = 200, revealSensitive: Boolean = false): CollectOutcome =
+        runCatching { HardwareEngine.collect(loadSampleMs,revealSensitive) }.fold(
             onSuccess = { CollectOutcome.Success(it) },
             onFailure = { CollectOutcome.Failure(it) },
         )

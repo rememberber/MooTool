@@ -7,6 +7,7 @@ import kotlinx.serialization.json.Json
 object NetHistoryMetadata {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    const val METADATA_ONLY = "metadata-only-v2"
     const val OP_IPV4_TO_LONG = "ipv4-to-long"
     const val OP_LONG_TO_IPV4 = "long-to-ipv4"
 

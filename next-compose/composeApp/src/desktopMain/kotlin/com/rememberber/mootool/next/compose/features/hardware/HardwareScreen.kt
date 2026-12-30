@@ -35,6 +35,8 @@ import com.rememberber.mootool.next.compose.domain.HardwareEngine
 import com.rememberber.mootool.next.compose.domain.HardwareWiringPresentation
 import com.rememberber.mootool.next.compose.domain.HardwareTab
 import com.rememberber.mootool.next.compose.model.ToolId
+import com.rememberber.mootool.next.compose.ui.components.MooOverlay
+import com.rememberber.mootool.next.compose.ui.components.mooDialogSurface
 import com.rememberber.mootool.next.compose.ui.components.MooButton
 import com.rememberber.mootool.next.compose.ui.components.MooToolTab
 import com.rememberber.mootool.next.compose.ui.components.MooPageTitle
@@ -63,6 +65,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     val colors = MooTheme.colors
     val scope = rememberCoroutineScope()
     var collectJob by remember { mutableStateOf<Job?>(null) }
+    var pendingCopy by remember { mutableStateOf<String?>(null) }
 
     fun persist() {
         container.sessionManager.bump()
@@ -72,11 +75,14 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     fun collect() {
         collectJob?.cancel()
         session.loading = true
+        session.snapshot = null
+        pendingCopy = null
+        val reveal = session.revealSensitive
         session.error = ""
         persist()
         collectJob = scope.launch(Dispatchers.Default) {
             val outcome = try {
-                when (val collected = HardwareWiringPresentation.runCollect()) {
+                when (val collected = HardwareWiringPresentation.runCollect(revealSensitive = reveal)) {
                     is HardwareWiringPresentation.CollectOutcome.Success -> Result.success(collected.snapshot)
                     is HardwareWiringPresentation.CollectOutcome.Failure -> Result.failure(collected.error)
                 }
@@ -104,6 +110,10 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     OnToolLeaveUnlessDetached(container, ToolId.Hardware) {
         collectJob?.cancel()
         session.loading = false
+        session.revealSensitive=false
+        session.snapshot=null
+        pendingCopy=null
+        persist()
     }
 
     val snapshot = session.snapshot
@@ -123,7 +133,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
                     MooToolTab(
                         container.t(tabKey(tab)),
                         selected = session.tab == tab,
-                        onClick = { session.tab = tab; persist() }
+                        onClick = { session.tab = tab; pendingCopy=null; if(session.revealSensitive){session.revealSensitive=false;collect()} else persist() }
                     )
                 }
             }
@@ -136,7 +146,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Checkbox(session.revealSensitive, {
                     session.revealSensitive = it
-                    persist()
+                    collect()
                 })
                 Text(container.t("hardware.revealSerials"), color = colors.textMuted, fontSize = 10.sp)
             }
@@ -160,6 +170,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
                         ) {
                         if (snapshot == null) return@OverflowAction
                         val text = HardwareEngine.plainText(snapshot, session.tab, session.revealSensitive) { container.t(it) }
+                        if(session.revealSensitive){pendingCopy=text;return@OverflowAction}
                         if (!container.copyText(text)) {
                             val message = container.t("common.copyFailed")
                             notifyHardwareFailure(
@@ -232,6 +243,17 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
         }
         }
     }
+    }
+    pendingCopy?.let { text ->
+        MooOverlay(onDismiss={pendingCopy=null}) {
+            Column(Modifier.width(360.dp).mooDialogSurface().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text(container.t("hardware.copySensitive"),color=colors.textPrimary)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    MooButton(container.t("hardware.copy"),prominent=true,onClick={pendingCopy=null;if(session.revealSensitive&&!session.loading)container.copyText(text)})
+                    MooButton(container.t("common.cancel"),onClick={pendingCopy=null})
+                }
+            }
+        }
     }
 }
 

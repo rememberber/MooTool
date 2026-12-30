@@ -82,7 +82,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun VariablesScreen(container: AppContainer, detached: Boolean) {
+fun VariablesScreen(container: AppContainer, detached: Boolean,
+    snapshotReader: (EnvStoreConfig) -> EnvWiringPresentation.SnapshotOutcome = EnvWiringPresentation::runSnapshot) {
     val session = remember { container.sessionManager.variablesSession() }
     DismissModalOverlaysOnDispose(container, ToolId.Variables) { session.dismissModalOverlays() }
     val revision by container.sessionManager.revision.collectAsState()
@@ -98,12 +99,12 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
     }
 
     fun refresh() {
-        if (session.loading) return
+        if (session.loading || session.saving) return
         session.loading = true
         session.error = ""
         persist()
         scope.launch(Dispatchers.IO) {
-            val result = when (val outcome = EnvWiringPresentation.runSnapshot(config)) {
+            val result = when (val outcome = snapshotReader(config)) {
                 is EnvWiringPresentation.SnapshotOutcome.Success -> Result.success(outcome.snapshot)
                 is EnvWiringPresentation.SnapshotOutcome.Failure -> Result.failure(outcome.error)
             }
@@ -136,11 +137,27 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
     }
     val query = session.query.trim()
     val entries = if (query.isEmpty()) source else source.filter {
-        it.key.contains(query, ignoreCase = true) || it.value.contains(query, ignoreCase = true)
+        it.key.contains(query, ignoreCase = true)
     }
-    val canEdit = session.tab == EnvTab.Environment
+    val canEdit = session.tab == EnvTab.Environment && snapshot != null && !session.loading
     val canDelete = canEdit && session.scope != EnvDisplayScope.Process
     var scopeMenuOpen by remember { mutableStateOf(false) }
+    var revealValues by remember { mutableStateOf(false) }
+    var exportRawConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(session.tab,session.scope,session.snapshot){revealValues=false;exportRawConfirm=false}
+    fun export(reveal:Boolean){
+        val current=session.snapshot?:return
+        val file=chooseFileWithExportDirectory(container,save=true,title=container.t(if(reveal)"variables.exportRaw" else "variables.exportMasked"),defaultFileName="mootool-next-compose-environment.txt")?:return
+        scope.launch(Dispatchers.IO){
+            val outcome=EnvWiringPresentation.runWriteExport(file,current,reveal)
+            withContext(Dispatchers.Main){
+                when(outcome){
+                    EnvWiringPresentation.ExportOutcome.Success->{session.notice=container.t("variables.exported");persistToolsExportDirectory(container,file);container.toastSuccess(session.notice)}
+                    is EnvWiringPresentation.ExportOutcome.Failure->notifyEnvIoFailure(container,session,outcome.error,file.path){persist()}
+                };persist()
+            }
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
@@ -159,6 +176,7 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                     session.editorKey = ""
                     session.editorValue = ""
                     session.targetScope = if (session.scope == EnvDisplayScope.System) EnvPersistScope.System else EnvPersistScope.User
+                    session.editorReview = snapshot
                     session.editorOpen = true
                     persist()
                 }, enabled = EnvWiringPresentation.addVariableActionEnabled(canEdit, session.saving), p5Toolbar = true)
@@ -173,29 +191,9 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
                 actions = buildList {
-                    add(OverflowAction(
-                        container.t("common.export"),
-                        enabled = EnvWiringPresentation.exportActionEnabled(snapshot != null),
-                    ) {
-                        val current = session.snapshot ?: return@OverflowAction
-                        val file = chooseFileWithExportDirectory(
-                            container,
-                            save = true,
-                            title = container.t("common.export"),
-                            defaultFileName = "mootool-next-compose-environment.txt",
-                        ) ?: return@OverflowAction
-                        when (val outcome = EnvWiringPresentation.runWriteExport(file, current)) {
-                            EnvWiringPresentation.ExportOutcome.Success -> {
-                                session.notice = container.t("variables.exported")
-                                persistToolsExportDirectory(container, file)
-                                container.toastSuccess(container.t("variables.exported"))
-                            }
-                            is EnvWiringPresentation.ExportOutcome.Failure -> {
-                                notifyEnvIoFailure(container, session, outcome.error, file.path) { persist() }
-                            }
-                        }
-                        persist()
-                    })
+                    add(OverflowAction(container.t("variables.exportMasked"),enabled=snapshot!=null){export(false)})
+                    add(OverflowAction(container.t("variables.exportRaw"),enabled=snapshot!=null){exportRawConfirm=true})
+                    add(OverflowAction(container.t(if(revealValues)"variables.hideValues" else "variables.revealValues"),enabled=snapshot!=null){revealValues=!revealValues})
                     if (!detached) add(OverflowAction(container.t("app.tool.detach")) { container.sessionManager.detach(ToolId.Variables) })
                 }
             )
@@ -308,7 +306,7 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                entry.value,
+                                if(revealValues)entry.value else "••••••",
                                 color = colors.textBody,
                                 fontSize = 11.sp,
                                 modifier = Modifier.weight(1f),
@@ -317,7 +315,7 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                             )
                             Row(Modifier.width(116.dp), horizontalArrangement = Arrangement.End) {
                                 MooGhostButton(container.t("common.action.copy"), onClick = {
-                                    if (container.copyText("${entry.key}=${entry.value}")) {
+                                    if (container.copyText(if(revealValues)"${entry.key}=${entry.value}" else entry.key)) {
                                         session.notice = container.t("json.notice.copied")
                                     } else {
                                         session.notice = container.t("json.notice.copyFailed")
@@ -332,6 +330,8 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                                             return@MooGhostButton
                                         }
                                         session.deleteKey = entry.key
+                                        session.deleteScope = persistScope(session.scope)
+                                        session.deleteReview = snapshot
                                         persist()
                                     }, size = 28.dp) {
                                         Text("×", color = colors.textMuted, fontSize = 16.sp)
@@ -357,7 +357,7 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
             )
             val hint = when {
                 session.tab == EnvTab.Environment && snapshot != null ->
-                    container.t(scopeHintKey(session.scope)) + " · " + snapshot.userFile
+                    container.t(scopeHintKey(session.scope)) + when(session.scope){EnvDisplayScope.User->" · "+snapshot.userFile;EnvDisplayScope.System->" · "+snapshot.systemFile;else->""}
                 session.tab == EnvTab.Environment -> container.t(scopeHintKey(session.scope))
                 else -> ""
             }
@@ -367,7 +367,18 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
     }
     }
     if (session.editorOpen) {
-        EditorDialog(container, session, snapshot, config, ::persist) { refresh() }
+        EditorDialog(container, session, session.editorReview, config, ::persist) { refresh() }
+    }
+    if(exportRawConfirm){
+        MooOverlay(onDismiss={exportRawConfirm=false}){
+            Column(Modifier.width(440.dp).mooDialogSurface().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Text(container.t("variables.exportRawWarning"),color=colors.textPrimary)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    MooButton(container.t("variables.exportRaw"),onClick={exportRawConfirm=false;export(true)})
+                    MooButton(container.t("common.cancel"),onClick={exportRawConfirm=false})
+                }
+            }
+        }
     }
     if (session.deleteKey.isNotEmpty()) {
         MooOverlay(onDismiss = { session.deleteKey = ""; persist() }) {
@@ -382,13 +393,14 @@ fun VariablesScreen(container: AppContainer, detached: Boolean) {
                         danger = true,
                         enabled = EnvWiringPresentation.confirmDeleteActionEnabled(session.saving),
                         onClick = {
-                        val persistScope = persistScope(session.scope) ?: return@MooButton
+                        val persistScope = session.deleteScope ?: return@MooButton
+                        val reviewed=session.deleteReview?:return@MooButton
                         val key = session.deleteKey
                         session.deleteKey = ""
                         session.saving = true
                         persist()
                         scope.launch(Dispatchers.IO) {
-                            val result = runCatching { EnvEngine.delete(config, persistScope, key) }
+                            val result = runCatching { EnvEngine.delete(config, persistScope, key, reviewed) }
                             withContext(Dispatchers.Main) {
                                 session.saving = false
                                 result.onSuccess {
@@ -423,16 +435,16 @@ private fun EditorDialog(
 ) {
     val colors = MooTheme.colors
     val scope = rememberCoroutineScope()
-    val persistScope = if (session.scope == EnvDisplayScope.Process) session.targetScope else persistScope(session.scope) ?: session.targetScope
+    val persistScope = session.targetScope
     val diff = snapshot?.let {
         EnvWiringPresentation.runPreviewDiff(
             it,
             persistScope,
             session.editorKey.trim().ifBlank { "(key)" },
-            session.editorValue,
+            session.editorValue,reveal=false,
         )
     }.orEmpty()
-    MooOverlay(onDismiss = { session.editorOpen = false; persist() }) {
+    MooOverlay(onDismiss = { session.editorOpen = false; session.editorValue="";session.editorReview=null; persist() }) {
         Column(
             Modifier.width(560.dp).mooDialogSurface().padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -487,10 +499,12 @@ private fun EditorDialog(
                     val key = session.editorKey.trim()
                     if (key.isEmpty() || session.saving) return@MooButton
                     val target = persistScope
+                    val reviewed=snapshot?:return@MooButton
+                    val value=session.editorValue
                     session.saving = true
                     persist()
                     scope.launch(Dispatchers.IO) {
-                        val result = runCatching { EnvEngine.set(config, target, key, session.editorValue) }
+                        val result = runCatching { EnvEngine.set(config, target, key, value, reviewed) }
                         withContext(Dispatchers.Main) {
                             session.saving = false
                             result.onSuccess {
@@ -498,6 +512,7 @@ private fun EditorDialog(
                                 session.lastBackup = it.backupPath.orEmpty()
                                 session.lastDiff = it.diff
                                 session.editorOpen = false
+                                session.editorValue="";session.editorReview=null
                                 session.notice = container.t("variables.saved")
                                 container.toastSuccess(container.t("variables.saved"))
                                 session.error = ""
@@ -509,7 +524,7 @@ private fun EditorDialog(
                         }
                     }
                 }, enabled = EnvWiringPresentation.saveEditorActionEnabled(session.editorKey.trim(), session.saving))
-                MooButton(container.t("common.cancel"), onClick = { session.editorOpen = false; persist() })
+                MooButton(container.t("common.cancel"), onClick = { session.editorOpen = false; session.editorValue="";session.editorReview=null; persist() })
             }
         }
     }
@@ -517,6 +532,7 @@ private fun EditorDialog(
 
 private fun openEditor(session: VariablesSession, entry: EnvEntry) {
     session.editorExisting = true
+    session.editorReview=session.snapshot
     session.editorKey = entry.key
     session.editorValue = entry.value
     session.targetScope = persistScope(session.scope) ?: EnvPersistScope.User
@@ -579,6 +595,7 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
     return when (code) {
         "INVALID_NAME" -> container.t("variables.error.name")
         "INVALID_VALUE" -> container.t("variables.error.value")
+        "CONFLICT" -> container.t("variables.error.conflict")
         "PERMISSION" -> container.t("variables.error.permission") + (error.message?.let { "\n$it" } ?: "")
         else -> error.message ?: container.t("variables.error.generic")
     }

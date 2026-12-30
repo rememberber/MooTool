@@ -167,6 +167,8 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
         }
         val requestId = "run-${UUID.randomUUID()}"
         session.requestId = requestId
+        val cancellation=java.util.concurrent.atomic.AtomicBoolean(false)
+        session.requestCancellation=cancellation
         session.running = true
         session.stdout = ""
         session.stderr = ""
@@ -182,7 +184,7 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
             workingDirectory = session.workingDirectory(runtime)
         )
         scope.launch(Dispatchers.IO) {
-            val result = CodeRunWiringPresentation.runCode(input, paths(), container.directories.cacheRoot.resolve("runtime")) { event ->
+            val result = CodeRunWiringPresentation.runCode(input, paths(), container.directories.cacheRoot.resolve("runtime"),cancelRequested=cancellation::get) { event ->
                 if (event.requestId != requestId) return@runCode
                 scope.launch(Dispatchers.Main) {
                     if (session.requestId != requestId) return@launch
@@ -202,9 +204,9 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
                     ToolId.Java.id,
                     CodeRunWiringPresentation.displayName(runtime),
                     "${CodeRunWiringPresentation.displayName(runtime)} · ${result.exitCode ?: "-"}",
-                    input.code.take(8_000),
-                    listOf(result.stdout, result.stderr).filter { it.isNotBlank() }.joinToString("\n").take(8_000),
-                    CodeRunHistoryMetadata.encode(runtime, session.arguments(runtime), session.workingDirectory(runtime)),
+                    "[redacted]",
+                    "",
+                    CodeRunHistoryMetadata.encodeMetadata(runtime),
                 )
                 if (session.error.isNotEmpty()) {
                     notifyCodeRunFailure(container, session, session.error, result.errorCode)
@@ -218,6 +220,7 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
     }
 
     fun cancelRun() {
+        session.requestCancellation.set(true)
         if (session.requestId.isNotBlank()) CodeRunWiringPresentation.cancelRun(session.requestId)
     }
 
@@ -307,6 +310,7 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
                 }
             )
         }
+        Text(container.t("runtime.trustNotice"), color = colors.textSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
         Row(
             modifier = Modifier.fillMaxWidth().mooToolTabsBackground().padding(start = 10.dp, end = 10.dp, top = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -337,7 +341,7 @@ fun CodeRunScreen(container: AppContainer, detached: Boolean) {
             Spacer(Modifier.weight(1f))
             if (session.running) {
                 MooButton(container.t("runtime.stop"), p5Toolbar = true, onClick = {
-                    if (session.requestId.isNotBlank()) CodeRunWiringPresentation.cancelRun(session.requestId)
+                    cancelRun()
                 })
             } else {
                 MooButton(container.t("runtime.run"), prominent = true, p5Toolbar = true, onClick = { run() })

@@ -30,7 +30,9 @@ class HardwareEngineTest {
         assertTrue(host.isNotBlank() && host != "0")
         val serial = os.items.first { it.labelKey == "hardware.label.serial" }
         assertTrue(serial.sensitive)
-        assertEquals(HardwareEngine.mask(serial.value), HardwareEngine.displayValue(serial, false))
+        assertEquals("••••", serial.value)
+        assertEquals("••••", HardwareEngine.displayValue(serial, false))
+        assertTrue(snapshot.sections.values.flatten().flatMap { it.items }.filter { it.sensitive }.all { it.value == "••••" })
         val application = system.first { it.titleKey == "hardware.group.application" }
         assertTrue(application.items.any { it.labelKey == "hardware.label.product" && it.value.contains("Compose") })
         val cpu = snapshot.sections.getValue(HardwareTab.Cpu).first()
@@ -43,6 +45,6 @@ class HardwareEngineTest {
         assertTrue(snapshot.sections.getValue(HardwareTab.Network).isNotEmpty())
         val text = HardwareEngine.plainText(snapshot, HardwareTab.System, revealSensitive = false) { it }
         assertTrue(text.contains("hardware.group.operatingSystem"))
-        assertTrue(!text.contains(serial.value) || serial.value.length <= 4 || serial.value == "-")
+        assertTrue(text.contains("••••"))
     }
 }

@@ -107,6 +107,7 @@ class HttpException(val code: HttpErrorCode, message: String) : Exception(messag
 
 object HttpEngine {
     const val MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+    const val MAX_REQUEST_BYTES = 4 * 1024 * 1024
     const val DEFAULT_PUBLIC_SMOKE_URL = "https://httpbin.org/get?source=mootool-next-compose"
     const val DEFAULT_PUBLIC_MULTIPART_SMOKE_URL = "https://httpbin.org/post?source=mootool-next-compose"
     private val publicSmokeHosts = setOf("httpbin.org", "localhost", "127.0.0.1")
@@ -150,7 +151,7 @@ object HttpEngine {
     ): HttpResponseResult? = HttpResponsePresentation.visibleResponse(sending, current, previous)
 
     fun downloadBytes(result: HttpResponseResult?): ByteArray? =
-        result?.bodyBytes?.takeIf { result.binary && it.isNotEmpty() }
+        result?.bodyBytes?.takeIf { it.isNotEmpty() }
 
     fun enabledPairs(items: List<HttpPair>): List<HttpPair> =
         items.filter { it.enabled && it.name.isNotBlank() }
@@ -196,6 +197,21 @@ object HttpEngine {
 
     fun prepare(draft: HttpRequestDraft): HttpPreparedRequest {
         if (draft.url.isBlank()) throw HttpException(HttpErrorCode.INVALID_REQUEST, "URL is required")
+        if (draft.url.length > 8192 || draft.body.length > MAX_REQUEST_BYTES ||
+            draft.params.size > 200 || draft.headers.size > 200 || draft.cookies.size > 200 ||
+            draft.params.any { it.name.length > 1024 || it.value.length > 32768 } ||
+            draft.headers.any { it.name.length > 128 || it.value.length > 8192 } ||
+            draft.cookies.any { it.name.length > 128 || it.value.length > 8192 })
+            throw HttpException(HttpErrorCode.INVALID_REQUEST, "Request exceeds limits")
+        val blocked = setOf("host","connection","transfer-encoding","content-length","proxy-authorization","proxy-connection")
+        for (item in enabledPairs(draft.headers)) {
+            if (!item.name.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) ||
+                item.name.lowercase(java.util.Locale.ROOT) in blocked ||
+                item.value.any { it.code < 32 && it != '\t' || it.code > 126 })
+                throw HttpException(HttpErrorCode.INVALID_REQUEST, "Invalid or restricted header")
+        }
+        if (enabledCookies(draft.cookies).any { !it.name.matches(Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) || it.value.any { ch -> ch.code < 32 || ch.code > 126 || ch == ';' } })
+            throw HttpException(HttpErrorCode.INVALID_REQUEST, "Invalid cookie")
         val url = buildRequestUrl(draft.url, draft.method, draft.params)
         val headers = LinkedHashMap<String, MutableList<String>>()
         for (item in enabledPairs(draft.headers)) {
@@ -227,11 +243,14 @@ object HttpEngine {
                 if (contentType != null) headerList += "Content-Type" to contentType
             }
         }
+        val bytes = bodyText?.toByteArray(StandardCharsets.UTF_8)
+        if (contentType?.any { it.code<32||it.code>126 }==true || (contentType?.length?:0)>8192 || bytes != null && bytes.size > MAX_REQUEST_BYTES || url.length > 32768)
+            throw HttpException(HttpErrorCode.INVALID_REQUEST, "Request exceeds limits")
         return HttpPreparedRequest(
             method = draft.method,
             url = url,
             headers = headerList,
-            body = bodyText?.toByteArray(StandardCharsets.UTF_8),
+            body = bytes,
             contentType = contentType
         )
     }
@@ -249,6 +268,8 @@ object HttpEngine {
         } catch (_: Exception) {
             throw HttpException(HttpErrorCode.INVALID_REQUEST, "Invalid URL")
         }
+        if (uri.rawUserInfo != null || uri.scheme?.lowercase() !in setOf("http","https") || uri.port > 65535)
+            throw HttpException(HttpErrorCode.INVALID_REQUEST, "Use HTTP(S) without URL credentials")
         val extra = if (method == HttpMethod.GET || method == HttpMethod.HEAD || method == HttpMethod.OPTIONS) {
             enabledPairs(params).joinToString("&") { "${formEncode(it.name)}=${formEncode(it.value)}" }
         } else {
@@ -261,7 +282,7 @@ object HttpEngine {
         val host = uri.host ?: throw HttpException(HttpErrorCode.INVALID_REQUEST, "Invalid URL")
         val path = uri.rawPath.ifEmpty { "/" }
         val port = if (uri.port >= 0) ":${uri.port}" else ""
-        val userInfo = uri.rawUserInfo?.let { "$it@" }.orEmpty()
+        val userInfo = ""
         val question = if (query.isEmpty()) "" else "?$query"
         val fragment = uri.rawFragment?.let { "#$it" }.orEmpty()
         return "$scheme://$userInfo$host$port$path$question$fragment"
@@ -335,13 +356,19 @@ object HttpEngine {
     }
 
     fun toCurl(draft: HttpRequestDraft): String {
-        val parts = mutableListOf("curl", "-X", draft.method.name, shellQuote(draft.url))
-        for (header in enabledPairs(draft.headers)) {
-            parts += listOf("-H", shellQuote("${header.name}: ${header.value}"))
+        val request=prepare(draft)
+        val parts=mutableListOf("curl","--globoff","-X",request.method.name,"--url",shellQuote(request.url))
+        val cookieRows=enabledCookies(draft.cookies).isNotEmpty()
+        for((name,value) in request.headers){
+            if(name.equals("Cookie",true)&&cookieRows)parts+=listOf("-b",shellQuote(value))
+            else parts+=listOf("-H",shellQuote("$name: $value"))
         }
-        val cookieValue = enabledCookies(draft.cookies).joinToString("; ") { "${it.name}=${it.value}" }
-        if (cookieValue.isNotEmpty()) parts += listOf("-b", shellQuote(cookieValue))
-        if (draft.body.isNotEmpty()) parts += listOf("--data-raw", shellQuote(draft.body))
+        request.body?.let{bytes->
+            val value=bytes.decodeToString()
+            // POSIX shell argv cannot carry a NUL. Real transport still handles the exact bytes.
+            if(value.contains('\u0000'))throw HttpException(HttpErrorCode.INVALID_REQUEST,"Cannot export NUL-containing body as a shell argument")
+            parts+=listOf("--data-raw",shellQuote(value))
+        }
         return parts.joinToString(" ")
     }
 
@@ -404,9 +431,13 @@ object HttpEngine {
         draft: HttpRequestDraft,
         requestId: String,
         timeoutMs: Int,
-        proxy: HttpProxyConfig = HttpProxyConfig()
+        proxy: HttpProxyConfig = HttpProxyConfig(),
+        cancelled: () -> Boolean = { false }
     ): HttpResponseResult {
         val started = System.currentTimeMillis()
+        fun rejected(code:HttpErrorCode,message:String):HttpResponseResult =
+            HttpResponseResult(requestId,false,0,message,"",System.currentTimeMillis()-started,"","","",code)
+        if(cancelled() || Thread.currentThread().isInterrupted) return rejected(HttpErrorCode.ABORTED,"ABORTED")
         val timeout = clampTimeout(timeoutMs)
         val prepared = try {
             prepare(draft)
@@ -440,11 +471,12 @@ object HttpEngine {
                 errorCode = error.code
             )
         }
-        val request = buildOkHttpRequest(prepared)
+        val request = try { buildOkHttpRequest(prepared) } catch (_:IllegalArgumentException) { return rejected(HttpErrorCode.INVALID_REQUEST,"Invalid request") }
         val call = client.newCall(request)
         calls[requestId]?.cancel()
         calls[requestId] = call
         return try {
+            if(cancelled() || Thread.currentThread().isInterrupted) { call.cancel(); return rejected(HttpErrorCode.ABORTED,"ABORTED") }
             call.execute().use { response ->
                 val bytes = readLimited(response)
                 val headerText = formatResponseHeaders(response)
@@ -462,7 +494,7 @@ object HttpEngine {
                     headers = headerText,
                     cookies = cookies,
                     binary = binary,
-                    bodyBytes = if (binary) bytes else null
+                    bodyBytes = bytes
                 )
             }
         } catch (error: Exception) {
@@ -470,7 +502,7 @@ object HttpEngine {
                 requestId = requestId,
                 ok = false,
                 status = 0,
-                statusText = error.message ?: error.javaClass.simpleName,
+                statusText = classify(error, call).name,
                 url = prepared.url,
                 durationMs = System.currentTimeMillis() - started,
                 body = "",
@@ -504,8 +536,27 @@ object HttpEngine {
 
     private fun buildClient(timeoutMs: Int, proxy: HttpProxyConfig): OkHttpClient {
         val builder = OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .proxy(Proxy.NO_PROXY)
+            .addInterceptor { chain ->
+                // Only idempotent, bodyless requests may follow a bounded same-origin redirect.
+                // Cross-origin/downgrade and writes retain the actual 3xx response for review.
+                val origin=chain.request().url
+                var request=chain.request()
+                var response=chain.proceed(request)
+                var hops=0
+                while(response.code in setOf(301,302,303,307,308) &&
+                    request.method in setOf("GET","HEAD","OPTIONS") && hops<5) {
+                    val next=response.header("Location")?.let(request.url::resolve) ?: break
+                    if(next.scheme!=origin.scheme || next.host!=origin.host || next.port!=origin.port ||
+                       next.username.isNotEmpty() || next.password.isNotEmpty()) break
+                    response.close()
+                    request=request.newBuilder().url(next).build()
+                    response=chain.proceed(request);hops++
+                }
+                response
+            }
             .retryOnConnectionFailure(false)
             .callTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
@@ -521,7 +572,7 @@ object HttpEngine {
             if (proxy.username.isNotBlank()) {
                 val credential = Credentials.basic(proxy.username, proxy.password)
                 builder.proxyAuthenticator { _, response ->
-                    response.request.newBuilder().header("Proxy-Authorization", credential).build()
+                    if(response.request.header("Proxy-Authorization")!=null) null else response.request.newBuilder().header("Proxy-Authorization", credential).build()
                 }
             }
         }
@@ -563,13 +614,14 @@ object HttpEngine {
     }
 
     private fun prettyJson(value: String): String =
-        runCatching { mapper.readTree(value).toPrettyString() }.getOrDefault(value)
+        if(value.length>256_000) value else runCatching { mapper.readTree(value).toPrettyString() }.getOrDefault(value)
 
     private fun formatResponseHeaders(response: Response): String =
         response.headers.names().flatMap { name -> response.headers.values(name).map { "$name: $it" } }.joinToString("\n")
 
     private fun classify(error: Exception, call: okhttp3.Call): HttpErrorCode {
         if (error is HttpException) return error.code
+        if (call.isCanceled() && error.message?.contains("timeout",ignoreCase=true)!=true) return HttpErrorCode.ABORTED
         val timedOut = error is InterruptedIOException || error.message?.contains("timeout", ignoreCase = true) == true
         if (timedOut) return HttpErrorCode.TIMEOUT
         if (call.isCanceled() || error.message?.contains("Canceled", ignoreCase = true) == true) return HttpErrorCode.ABORTED

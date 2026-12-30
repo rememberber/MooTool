@@ -68,7 +68,8 @@ private class ActiveCodeRun(
     val process: Process,
     val cancelled: AtomicBoolean = AtomicBoolean(false),
     val timedOut: AtomicBoolean = AtomicBoolean(false),
-    val truncated: AtomicBoolean = AtomicBoolean(false)
+    val truncated: AtomicBoolean = AtomicBoolean(false),
+    val owned: MutableSet<ProcessHandle> = ConcurrentHashMap.newKeySet()
 )
 
 object CodeRunEngine {
@@ -107,6 +108,7 @@ object CodeRunEngine {
         "LANG", "LC_ALL", "JAVA_HOME", "GROOVY_HOME"
     )
     private val active = ConcurrentHashMap<String, ActiveCodeRun>()
+    private val reserved = ConcurrentHashMap.newKeySet<String>()
     @Volatile var maxOutputBytes: Int = 2 * 1024 * 1024
 
     fun clampTimeout(value: Int): Int = value.coerceIn(1_000, 120_000)
@@ -138,23 +140,26 @@ object CodeRunEngine {
         var current = StringBuilder()
         var quote = '\u0000'
         var escaped = false
+        var tokenPresent=false
         fun push() {
-            if (current.isNotEmpty()) {
+            if (tokenPresent || current.isNotEmpty()) {
                 result += current.toString()
                 current = StringBuilder()
+                tokenPresent=false
             }
         }
         for (character in value.trim()) {
             when {
                 escaped -> {
                     current.append(character)
+                    tokenPresent=true
                     escaped = false
                 }
                 character == '\\' && quote != '\'' -> escaped = true
                 quote != '\u0000' -> {
                     if (character == quote) quote = '\u0000' else current.append(character)
                 }
-                character == '"' || character == '\'' -> quote = character
+                character == '"' || character == '\'' -> { quote = character; tokenPresent=true }
                 character.isWhitespace() -> push()
                 else -> current.append(character)
             }
@@ -194,134 +199,86 @@ object CodeRunEngine {
         input: CodeRunInput,
         paths: CodeRunPaths,
         tempRoot: Path,
+        cancelRequested: () -> Boolean = { false },
         onOutput: (CodeRunOutputEvent) -> Unit = {}
     ): CodeRunResult {
-        val startedAt = System.currentTimeMillis()
-        fun failed(code: CodeRunErrorCode, message: String) = CodeRunResult(
-            requestId = input.requestId,
-            runtime = input.runtime,
-            command = "",
-            stdout = "",
-            stderr = "",
-            durationMs = System.currentTimeMillis() - startedAt,
-            errorCode = code,
-            statusText = message
-        )
+        val started = System.nanoTime()
+        fun duration() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started)
+        fun failed(code: CodeRunErrorCode, message: String) = CodeRunResult(input.requestId,input.runtime,"","","",durationMs=duration(),cancelled=code==CodeRunErrorCode.ABORTED,errorCode=code,statusText=message)
+        try { validate(input) } catch(error:CodeRunException){return failed(error.code,error.message?:error.code.name)}
+        if(!reserved.add(input.requestId))return failed(CodeRunErrorCode.INVALID_REQUEST,"Runtime request is already active")
+        var directory:Path?=null
+        var execution:ActiveCodeRun?=null
+        val stdout=StringBuilder();val stderr=StringBuilder()
+        var outReader:Thread?=null;var errReader:Thread?=null
         try {
-            validate(input)
-            if (active.containsKey(input.requestId)) {
-                return failed(CodeRunErrorCode.INVALID_REQUEST, "Runtime request is already active")
-            }
-        } catch (error: CodeRunException) {
-            return failed(error.code, error.message ?: error.code.name)
-        }
-        Files.createDirectories(tempRoot)
-        val directory = Files.createTempDirectory(tempRoot, "run-")
-        return try {
-            val definition = definition(input.runtime, paths, directory, input.code)
-            Files.writeString(definition.file, input.code, StandardCharsets.UTF_8)
-            val workingDirectory = resolveWorkingDirectory(input.workingDirectory, directory)
-            val arguments = definition.args + input.arguments
-            val process = startProcess(definition.command, arguments, workingDirectory)
-            val execution = ActiveCodeRun(process)
-            active[input.requestId] = execution
-            val timeoutMs = clampTimeout(input.timeoutMs)
-            val stdout = StringBuilder()
-            val stderr = StringBuilder()
-            val outputBytes = AtomicInteger(0)
-            val stdoutThread = streamReader(process.inputStream, "stdout", input.requestId, execution, stdout, outputBytes, onOutput)
-            val stderrThread = streamReader(process.errorStream, "stderr", input.requestId, execution, stderr, outputBytes, onOutput)
+            if(cancelRequested()||Thread.currentThread().isInterrupted)return failed(CodeRunErrorCode.ABORTED,"Cancelled")
+            Files.createDirectories(tempRoot)
+            if(!Files.isDirectory(tempRoot,java.nio.file.LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(tempRoot))throw CodeRunException(CodeRunErrorCode.INVALID_REQUEST,"Invalid runtime scratch")
+            val work=if(Files.getFileStore(tempRoot).supportsFileAttributeView("posix"))
+                Files.createTempDirectory(tempRoot,"run-",java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")))
+                else Files.createTempDirectory(tempRoot,"run-")
+            directory=work
+            val definition=definition(input.runtime,paths,work,input.code)
+            Files.writeString(definition.file,input.code,StandardCharsets.UTF_8,java.nio.file.StandardOpenOption.CREATE_NEW)
+            val cwd=resolveWorkingDirectory(input.workingDirectory,work)
+            val args=definition.args+input.arguments
+            if(cancelRequested())return failed(CodeRunErrorCode.ABORTED,"Cancelled")
+            val process=startProcess(definition.command,args,cwd)
+            val run=ActiveCodeRun(process);execution=run;active[input.requestId]=run
+            val output=AtomicInteger();val cap=maxOutputBytes.coerceIn(1,2*1024*1024)
+            outReader=streamReader(process.inputStream,"stdout",input.requestId,run,stdout,output,cap,onOutput)
+            errReader=streamReader(process.errorStream,"stderr",input.requestId,run,stderr,output,cap,onOutput)
             process.outputStream.close()
-            val finished = process.waitFor(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            if (!finished && !execution.cancelled.get() && !execution.truncated.get()) {
-                execution.timedOut.set(true)
-                terminate(process)
-                process.waitFor(2_000, TimeUnit.MILLISECONDS)
+            val deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(clampTimeout(input.timeoutMs).toLong())
+            while(process.isAlive){
+                captureOwned(run)
+                if(cancelRequested()||run.cancelled.get()){run.cancelled.set(true);break}
+                if(run.truncated.get())break
+                if(System.nanoTime()>=deadline){run.timedOut.set(true);break}
+                process.waitFor(25,TimeUnit.MILLISECONDS)
             }
-            stdoutThread.join(1_000)
-            stderrThread.join(1_000)
-            val exit = if (process.isAlive) null else runCatching { process.exitValue() }.getOrNull()
-            val error = when {
-                execution.cancelled.get() -> CodeRunErrorCode.ABORTED
-                execution.timedOut.get() -> CodeRunErrorCode.TIMEOUT
-                execution.truncated.get() -> CodeRunErrorCode.TRUNCATED
-                else -> null
-            }
-            CodeRunResult(
-                requestId = input.requestId,
-                runtime = input.runtime,
-                command = (listOf(definition.command) + arguments).joinToString(" ") { displayArgument(it) },
-                stdout = stdout.toString(),
-                stderr = stderr.toString(),
-                exitCode = exit,
-                durationMs = System.currentTimeMillis() - startedAt,
-                timedOut = execution.timedOut.get(),
-                cancelled = execution.cancelled.get(),
-                truncated = execution.truncated.get(),
-                errorCode = error
-            )
-        } catch (error: CodeRunException) {
-            CodeRunResult(
-                requestId = input.requestId,
-                runtime = input.runtime,
-                command = "",
-                stdout = "",
-                stderr = "",
-                durationMs = System.currentTimeMillis() - startedAt,
-                errorCode = error.code,
-                statusText = error.message ?: error.code.name
-            )
-        } catch (error: IOException) {
-            val missing = error.message.orEmpty().let {
-                it.contains("Cannot run program") || it.contains("No such file") || it.contains("error=2")
-            }
-            CodeRunResult(
-                requestId = input.requestId,
-                runtime = input.runtime,
-                command = "",
-                stdout = "",
-                stderr = "",
-                durationMs = System.currentTimeMillis() - startedAt,
-                errorCode = if (missing) CodeRunErrorCode.MISSING_RUNTIME else CodeRunErrorCode.START_FAILED,
-                statusText = "Unable to start ${input.runtime.name.lowercase()}: ${error.message}"
-            )
-        } finally {
-            active.remove(input.requestId)
-            runCatching { directory.toFile().deleteRecursively() }
+            if(cancelRequested())run.cancelled.set(true)
+            // Stop only handles observed as this child or its descendants; never signal a PID group.
+            if(process.isAlive||run.owned.any{it.isAlive})terminate(run)
+            outReader.join(750);errReader.join(750)
+            if(outReader.isAlive||errReader.isAlive){runCatching{process.inputStream.close()};runCatching{process.errorStream.close()};outReader.join(250);errReader.join(250)}
+            val exit=if(process.isAlive)null else runCatching{process.exitValue()}.getOrNull()
+            val error=when{run.cancelled.get()->CodeRunErrorCode.ABORTED;run.timedOut.get()->CodeRunErrorCode.TIMEOUT;run.truncated.get()->CodeRunErrorCode.TRUNCATED;else->null}
+            return CodeRunResult(input.requestId,input.runtime,(listOf(definition.command)+args).joinToString(" "){displayArgument(it)},synchronized(stdout){stdout.toString()},synchronized(stderr){stderr.toString()},exit,duration(),run.timedOut.get(),run.cancelled.get(),run.truncated.get(),error)
+        } catch(error:CodeRunException){return failed(error.code,error.message?:error.code.name)}
+        catch(error:InterruptedException){execution?.cancelled?.set(true);Thread.currentThread().interrupt();return failed(CodeRunErrorCode.ABORTED,"Cancelled")}
+        catch(error:IOException){val missing=error.message.orEmpty().let{it.contains("Cannot run program")||it.contains("No such file")||it.contains("error=2")};return failed(if(missing)CodeRunErrorCode.MISSING_RUNTIME else CodeRunErrorCode.START_FAILED,"Unable to start runtime")}
+        finally {
+            execution?.let{if(it.process.isAlive||it.owned.any{h->h.isAlive})terminate(it);runCatching{it.process.inputStream.close()};runCatching{it.process.errorStream.close()}}
+            active.remove(input.requestId);reserved.remove(input.requestId)
+            directory?.let{d->runCatching{Files.walk(d).use{stream->stream.sorted(Comparator.reverseOrder()).forEach{Files.deleteIfExists(it)}}}}
         }
     }
 
-    fun cancel(requestId: String): Boolean {
-        val execution = active[requestId] ?: return false
-        execution.cancelled.set(true)
-        terminate(execution.process)
-        return true
+    fun cancel(requestId:String):Boolean {
+        val run=active[requestId]?:return false
+        run.cancelled.set(true);return true
     }
+    fun cancelAll(){active.keys.toList().forEach{cancel(it)}}
+    fun resetForTests(){cancelAll();maxOutputBytes=2*1024*1024}
 
-    fun cancelAll() {
-        active.keys.toList().forEach { cancel(it) }
-    }
-
-    fun resetForTests() {
-        cancelAll()
-        maxOutputBytes = 2 * 1024 * 1024
-    }
-
-    private fun detectOne(runtime: CodeRuntime, command: String): CodeRuntimeStatus {
+    private fun detectOne(runtime:CodeRuntime,command:String):CodeRuntimeStatus {
+        var execution:ActiveCodeRun?=null
         return try {
-            val args = if (runtime == CodeRuntime.Java) listOf("-version") else listOf("--version")
-            val process = startProcess(command, args, Path.of(System.getProperty("java.io.tmpdir")), mergeError = true)
-            val outputBytes = process.inputStream.readBytes()
-            val finished = process.waitFor(3_000, TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return CodeRuntimeStatus(runtime, false, command, "")
-            }
-            val output = outputBytes.toString(StandardCharsets.UTF_8).trim().lineSequence().firstOrNull().orEmpty()
-            CodeRuntimeStatus(runtime, process.exitValue() == 0, command, output)
-        } catch (_: Exception) {
-            CodeRuntimeStatus(runtime, false, command, "")
-        }
+            val args=if(runtime==CodeRuntime.Java)listOf("-version")else listOf("--version")
+            val process=startProcess(command,args,Path.of(System.getProperty("java.io.tmpdir")),mergeError=true)
+            val run=ActiveCodeRun(process);execution=run;process.outputStream.close()
+            val buffer=StringBuilder()
+            val reader=streamReader(process.inputStream,"stdout","detect",run,buffer,AtomicInteger(),8192){}
+            val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(3)
+            while(process.isAlive&&System.nanoTime()<deadline&&!run.truncated.get()){captureOwned(run);process.waitFor(25,TimeUnit.MILLISECONDS)}
+            if(process.isAlive||run.owned.any{it.isAlive})terminate(run)
+            reader.join(400)
+            val ok=!process.isAlive&&process.exitValue()==0&&!run.truncated.get()
+            CodeRuntimeStatus(runtime,ok,command,if(ok)synchronized(buffer){buffer.toString().trim().lineSequence().firstOrNull().orEmpty()}else "")
+        }catch(_:Exception){CodeRuntimeStatus(runtime,false,command,"")}
+        finally{execution?.let{if(it.process.isAlive||it.owned.any{h->h.isAlive})terminate(it);runCatching{it.process.inputStream.close()}}}
     }
 
     private fun validate(input: CodeRunInput) {
@@ -384,73 +341,41 @@ object CodeRunEngine {
         }
     }
 
-    private fun streamReader(
-        stream: java.io.InputStream,
-        name: String,
-        requestId: String,
-        execution: ActiveCodeRun,
-        target: StringBuilder,
-        outputBytes: AtomicInteger,
-        onOutput: (CodeRunOutputEvent) -> Unit
-    ): Thread {
-        return Thread({
-            val buffer = ByteArray(8_192)
-            while (true) {
-                val read = stream.read(buffer)
-                if (read <= 0) break
-                if (execution.truncated.get()) continue
-                val remaining = maxOutputBytes - outputBytes.get()
-                if (remaining <= 0) {
-                    execution.truncated.set(true)
-                    terminate(execution.process)
-                    break
-                }
-                val take = minOf(read, remaining)
-                val text = String(buffer, 0, take, StandardCharsets.UTF_8)
-                outputBytes.addAndGet(take)
-                synchronized(target) { target.append(text) }
-                onOutput(CodeRunOutputEvent(requestId, name, text))
-                if (take < read) {
-                    execution.truncated.set(true)
-                    terminate(execution.process)
-                    break
-                }
+    private fun streamReader(stream:java.io.InputStream,name:String,requestId:String,execution:ActiveCodeRun,target:StringBuilder,bytes:AtomicInteger,cap:Int,onOutput:(CodeRunOutputEvent)->Unit):Thread {
+        // The shared CAS byte budget covers both streams; InputStreamReader retains partial UTF-8 sequences.
+        val bounded=object:java.io.FilterInputStream(stream){
+            override fun read(b:ByteArray,off:Int,len:Int):Int{
+                if(execution.truncated.get())return -1
+                val n=stream.read(b,off,len);if(n<=0)return n
+                var take:Int
+                while(true){val old=bytes.get();take=minOf(n,(cap-old).coerceAtLeast(0));if(bytes.compareAndSet(old,old+take))break}
+                if(take<n)execution.truncated.set(true)
+                return if(take==0)-1 else take
             }
-        }, "code-run-$name").apply {
-            isDaemon = true
-            start()
+            override fun read():Int{val b=ByteArray(1);return if(read(b,0,1)<0)-1 else b[0].toInt() and 255}
         }
+        return Thread({
+            runCatching{bounded.reader(StandardCharsets.UTF_8).use{reader->
+                val chars=CharArray(4096)
+                while(true){val n=reader.read(chars);if(n<0)break;if(n==0)continue;val text=String(chars,0,n);synchronized(target){target.append(text)};runCatching{onOutput(CodeRunOutputEvent(requestId,name,text))}}
+            }}
+        },"code-run-$name").apply{isDaemon=true;start()}
     }
 
-    private fun terminate(process: Process) {
-        val pid = process.pid()
-        if (isWindows()) {
-            runCatching {
-                ProcessBuilder("taskkill", "/PID", pid.toString(), "/T", "/F").redirectErrorStream(true).start()
-            }
-        } else {
-            val handle = process.toHandle()
-            handle.descendants().forEach { runCatching { it.destroy() } }
-            runCatching { handle.destroy() }
-            runCatching { ProcessBuilder("kill", "-TERM", "-$pid").start() }
-        }
-        Thread({
-            Thread.sleep(1_200)
-            if (process.isAlive) {
-                if (isWindows()) {
-                    runCatching { ProcessBuilder("taskkill", "/PID", pid.toString(), "/T", "/F").start() }
-                } else {
-                    val handle = process.toHandle()
-                    handle.descendants().forEach { runCatching { it.destroyForcibly() } }
-                    runCatching { handle.destroyForcibly() }
-                    runCatching { ProcessBuilder("kill", "-KILL", "-$pid").start() }
-                }
-            }
-        }, "code-run-kill").apply { isDaemon = true; start() }
+    private fun captureOwned(run:ActiveCodeRun){
+        runCatching{run.process.toHandle().descendants().use{it.forEach{child->if(run.owned.size<256)run.owned.add(child)}}}
+    }
+
+    private fun terminate(run:ActiveCodeRun){
+        captureOwned(run)
+        val handles=run.owned.toList()
+        handles.asReversed().filter{it.isAlive}.forEach{runCatching{it.destroyForcibly()}}
+        if(run.process.isAlive)runCatching{run.process.destroyForcibly()}
+        if(!Thread.currentThread().isInterrupted)runCatching{run.process.waitFor(500,TimeUnit.MILLISECONDS)}
     }
 
     private fun displayArgument(value: String): String =
-        if (Regex("""[\s"']""").containsMatchIn(value)) {
+        if (value.isEmpty() || Regex("""[\s"']""").containsMatchIn(value)) {
             "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         } else value
 

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -148,6 +151,7 @@ import javax.swing.SwingUtilities
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HttpScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.httpSession() }
@@ -249,12 +253,14 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
     fun saveResponse(visible: HttpResponseResult?) {
         val bytes = HttpEngine.downloadBytes(visible)
         if (bytes != null && session.responseTab == HttpResponseTab.Body) {
-            val target = pickHttpResponseSaveFile(container, binary = true) ?: run {
+            val target = pickHttpResponseSaveFile(container, binary = visible?.binary == true) ?: run {
                 session.notice = container.t("common.cancel")
                 persist()
                 return
             }
-            when (val outcome = HttpResponsePresentation.runWriteResponseBytes(target, bytes)) {
+            scope.launch(Dispatchers.IO){
+                val outcome=HttpResponsePresentation.runWriteResponseBytes(target,bytes)
+                withContext(Dispatchers.Main){when (outcome) {
                 HttpResponsePresentation.WriteExportOutcome.Success -> {
                     session.error = ""
                     persistToolsExportDirectory(container, target)
@@ -264,10 +270,8 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                 }
                 is HttpResponsePresentation.WriteExportOutcome.Failure -> {
                     notifyHttpWriteFailure(container, session, outcome.error, target.path) { persist() }
-                    return
                 }
-            }
-            persist()
+            };persist()} }
             return
         }
         val payload = HttpResponseFind.payload(visible, session.responseTab)
@@ -280,7 +284,9 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
             persist()
             return
         }
-        when (val outcome = HttpResponsePresentation.runWriteResponseText(target, payload)) {
+        scope.launch(Dispatchers.IO){
+            val outcome=HttpResponsePresentation.runWriteResponseText(target,payload)
+            withContext(Dispatchers.Main){when (outcome) {
             HttpResponsePresentation.WriteExportOutcome.Success -> {
                 session.error = ""
                 persistToolsExportDirectory(container, target)
@@ -290,10 +296,8 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
             }
             is HttpResponsePresentation.WriteExportOutcome.Failure -> {
                 notifyHttpWriteFailure(container, session, outcome.error, target.path) { persist() }
-                return
             }
-        }
-        persist()
+        };persist()} }
     }
 
     fun send() {
@@ -310,6 +314,8 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
         }
         val timeout = timeoutResult.sessionMs
         val requestId = "http-${UUID.randomUUID()}"
+        val cancellation = java.util.concurrent.atomic.AtomicBoolean(false)
+        session.requestCancellation = cancellation
         session.previousResponse = HttpRequestPresentation.previousResponseBeforeSend(
             session.response,
             session.previousResponse,
@@ -322,7 +328,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
         val draft = session.draft()
         val proxy = container.settings.value.network.toHttpProxyConfig()
         scope.launch(Dispatchers.IO) {
-            val result = HttpRequestPresentation.runSend(draft, requestId, timeout, proxy)
+            val result = HttpRequestPresentation.runSend(draft, requestId, timeout, proxy, cancellation::get)
             withContext(Dispatchers.Main) {
                 if (!HttpRequestPresentation.shouldApplyResponse(session.requestId, result.requestId)) return@withContext
                 session.sending = false
@@ -334,10 +340,10 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                 container.history.save(
                     ToolId.Http.id,
                     draft.method.name,
-                    "${draft.method.name} ${draft.url}".trim(),
-                    com.rememberber.mootool.next.compose.storage.HistoryPrivacy.httpUrl(draft.url),
-                    result.body.take(8_000),
-                    HttpHistoryMetadata.encodeStatus(result.status)
+                    "${draft.method.name} ${result.status}",
+                    com.rememberber.mootool.next.compose.storage.HistoryPrivacy.REDACTED,
+                    com.rememberber.mootool.next.compose.storage.HistoryPrivacy.REDACTED,
+                    HttpHistoryMetadata.encodeStatus(result.status, result.durationMs, result.bodyBytes?.size ?: 0)
                 )
                 persist()
             }
@@ -346,6 +352,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
 
     fun cancelInFlightSend() {
         if (!session.sending || session.requestId.isBlank()) return
+        session.requestCancellation.set(true)
         HttpEngine.cancel(session.requestId)
         session.sending = false
         session.requestId = ""
@@ -367,6 +374,9 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
+    val availableWidth=maxWidth.value
+    val compactCollection = availableWidth < 790f
+    var showCollection by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(colors.workspace).onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown || event.blockedByIme()) return@onPreviewKeyEvent false
         val meta = event.isMetaPressed || event.isCtrlPressed
@@ -410,8 +420,9 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
             MooPageTitle(container.t("http.title"))
             if (revision < 0) Spacer(Modifier.width(0.dp))
             Spacer(Modifier.weight(1f))
-            if (session.error.isNotEmpty()) Text(session.error, color = colors.danger, fontSize = 12.sp)
-            else if (session.notice.isNotEmpty()) Text(session.notice, color = colors.textSecondary, fontSize = 12.sp)
+            if (session.error.isNotEmpty()) Text(session.error, color = colors.danger, fontSize = 12.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false))
+            else if (session.notice.isNotEmpty()) Text(session.notice, color = colors.textSecondary, fontSize = 12.sp, maxLines=1, overflow=TextOverflow.Ellipsis, modifier=Modifier.weight(1f,fill=false))
+            if(compactCollection) MooButton(container.t(if(showCollection)"http.collectionEditor" else "http.collectionList"),modifier=Modifier.testTag("http-collection-toggle"),onClick={showCollection=!showCollection},p5Toolbar=true)
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
@@ -423,6 +434,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
         }
         Row(Modifier.fillMaxSize()) {
             val listWidth = settings.layout.pane(ToolId.Http.id, 0, 210f, 180f, 320f)
+            if(!compactCollection||showCollection) {
             CollectionPane(container, session, items, {
                 session.loadDraft(it.draft)
                 session.response = if (it.responseBody.isNotEmpty() || it.responseHeaders.isNotEmpty()) {
@@ -439,13 +451,15 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                     )
                 } else null
                 session.findIndex = HttpResponseFind.FIND_INDEX_UNSET
+                if(compactCollection) showCollection=false
                 persist()
-            }, { persist(); reload() }, listWidth)
-            VerticalPaneHandle(
+            }, { persist(); reload() }, if(compactCollection)availableWidth else listWidth)
+            if(!compactCollection) VerticalPaneHandle(
                 onDelta = { container.setPaneSize(ToolId.Http.id, 0, listWidth + it, 2) },
                 onReset = { container.setPaneSize(ToolId.Http.id, 0, 210f, 2) }
             )
-            Column(
+            }
+            if(!compactCollection||!showCollection) Column(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -475,7 +489,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                     MooTextField(
                         session.url,
                         { session.onUserInput { session.url = it; persist() } },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("http-request-url"),
                         placeholder = "https://api.example.com",
                         dense = true,
                         fieldModifier = Modifier.onPreviewKeyEvent { event ->
@@ -519,8 +533,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                                 session.requestId,
                             ),
                             onClick = {
-                                HttpEngine.cancel(session.requestId)
-                                session.sending = false
+                                cancelInFlightSend()
                                 session.notice = container.t("http.error.ABORTED")
                                 persist()
                             },
@@ -529,6 +542,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                     } else {
                         MooButton(
                             container.t("http.send"),
+                            modifier=Modifier.testTag("http-send"),
                             prominent = true,
                             p5Toolbar = true,
                             enabled = HttpRequestPresentation.sendActionEnabled(
@@ -539,6 +553,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                         )
                     }
                 }
+                Text(container.t("http.transportPolicy"),color=colors.textMuted,fontSize=10.sp,modifier=Modifier.fillMaxWidth().padding(horizontal=10.dp),maxLines=2,overflow=TextOverflow.Ellipsis)
                 Column(
                     Modifier
                         .weight(1f)
@@ -691,9 +706,9 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                         .mooHttpResponsePane(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = (
                         if (showingPrevious) {
                             Modifier.mooHttpPreviousResponseHead()
@@ -714,7 +729,6 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                             persist()
                         })
                     }
-                    Spacer(Modifier.weight(1f))
                     MooButton(
                         container.t("http.find"),
                         primary = session.findOpen,
@@ -798,7 +812,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                 }
                 val placeholder = container.t("http.responseEmpty")
                 Box(Modifier.weight(1f).fillMaxWidth().mooEditorFrame(flatten = true)) {
-                    EditorHost(
+                    if(payload.isNotEmpty()) EditorHost(
                         buffer = session.responseEditor,
                         dark = MooTheme.dark,
                         fontName = DocumentFormatEngine.editorFont(settings.editor.jsonFontName),
@@ -814,7 +828,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
                             placeholder,
                             color = colors.textSecondary,
                             fontSize = 11.sp,
-                            modifier = Modifier.padding(8.dp)
+                            modifier = Modifier.align(Alignment.Center).padding(12.dp)
                         )
                     }
                 }
@@ -839,6 +853,7 @@ fun HttpScreen(container: AppContainer, detached: Boolean) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CollectionPane(
     container: AppContainer,
@@ -866,7 +881,9 @@ private fun CollectionPane(
             onChanged()
         }, modifier = Modifier.padding(horizontal = 7.dp))
         if (items.isEmpty()) {
-            Text(container.t("http.savedEmpty"), color = colors.textSecondary, fontSize = 12.sp)
+            Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp),contentAlignment=Alignment.Center){
+                Text(container.t("http.savedEmpty"),color=colors.textSecondary,fontSize=12.sp)
+            }
         } else {
             LazyColumn(Modifier.weight(1f).mooHttpSavedList()) {
                 itemsIndexed(items, key = { _, item -> item.id }) { _, item ->
@@ -914,20 +931,20 @@ private fun CollectionPane(
                 }
             }
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().mooHttpCollectionFooter().padding(horizontal = 7.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             MooButton(container.t("http.importCurl"), onClick = { session.curlOpen = true; onChanged() }, p5Toolbar = true)
             MooButton(container.t("http.copyCurl"), onClick = {
-                if (container.copyText(HttpEngine.toCurl(session.draft()))) {
-                    session.notice = container.t("common.copied")
-                } else {
-                    session.notice = container.t("json.notice.copyFailed")
-                }
+                runCatching{HttpEngine.toCurl(session.draft())}.onSuccess{command->
+                    session.notice=container.t(if(container.copyText(command))"common.copied" else "json.notice.copyFailed")
+                    session.error=""
+                }.onFailure{session.error=container.t("http.curlExportInvalid")}
                 onChanged()
             }, p5Toolbar = true)
-            MooButton(container.t("common.save"), onClick = {
+            MooButton(container.t("common.save"), modifier=Modifier.testTag("http-collection-save"), onClick = {
                 session.saveName = session.name.ifBlank { container.t("http.untitled") }
                 session.saveOpen = true
                 onChanged()
@@ -1119,6 +1136,7 @@ private fun SaveDialog(container: AppContainer, session: HttpSession, onChanged:
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(container.t("http.saveName"), color = MooTheme.colors.textPrimary)
+            Text(container.t("http.privateSaveWarning"), color = MooTheme.colors.textSecondary)
             MooTextField(session.saveName, { session.saveName = it; onChanged() })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MooButton(

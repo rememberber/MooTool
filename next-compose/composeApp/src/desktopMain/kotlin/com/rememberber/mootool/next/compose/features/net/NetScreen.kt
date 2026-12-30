@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -55,6 +56,8 @@ import com.rememberber.mootool.next.compose.domain.NetworkAction
 import com.rememberber.mootool.next.compose.domain.NetworkErrorCode
 import com.rememberber.mootool.next.compose.model.ToolId
 import com.rememberber.mootool.next.compose.ui.components.HistoryBrowser
+import com.rememberber.mootool.next.compose.ui.components.MooOverlay
+import com.rememberber.mootool.next.compose.ui.components.mooDialogSurface
 import com.rememberber.mootool.next.compose.ui.components.MooButton
 import com.rememberber.mootool.next.compose.ui.components.MooPageTitle
 import com.rememberber.mootool.next.compose.ui.components.mooNetCommandRow
@@ -91,6 +94,7 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
     val scope = rememberCoroutineScope()
     var commandJob by remember { mutableStateOf<Job?>(null) }
     var handle by remember { mutableStateOf(NetCommandHandle()) }
+    var pending by remember { mutableStateOf<Triple<NetworkAction,String?,String?>?>(null) }
     val outputScroll = rememberFollowTailScroll(
         contentKey = session.output.length,
         resetPinKey = session.running
@@ -128,7 +132,7 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
         }
     }
 
-    fun runAction(action: NetworkAction, target: String? = null, ports: String? = null) {
+    fun runAction(action: NetworkAction, target: String? = null, ports: String? = null, approved:Boolean=false) {
         if (session.running != null) return
         val resolvedTarget: String?
         val resolvedPorts: String?
@@ -170,9 +174,11 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
             }
             resolvedPorts = ports
         }
+        if(!approved&&action in setOf(NetworkAction.PingRange,NetworkAction.PortScan,NetworkAction.FlushDns)){pending=Triple(action,resolvedTarget,resolvedPorts);return}
         handle.cancel()
         val current = NetCommandHandle()
         handle = current
+        session.commandHandle=current
         session.running = action
         session.error = ""
         session.notice = ""
@@ -182,7 +188,7 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
             val timeout = container.settings.value.network.requestTimeoutMs
             val result = NetEngine.run(action, resolvedTarget, resolvedPorts, timeout, current) { chunk ->
                 session.commandScope.launch(Dispatchers.Main) {
-                    if (session.running != action) return@launch
+                    if (session.running != action||session.commandHandle!==current) return@launch
                     session.output = if (session.output == container.t("net.running")) chunk else session.output + chunk
                     if (session.output.length > NetEngine.MAX_OUTPUT_BYTES) {
                         session.output = session.output.take(NetEngine.MAX_OUTPUT_BYTES)
@@ -191,7 +197,7 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                 }
             }
             withContext(Dispatchers.Main) {
-                if (session.running != action) return@withContext
+                if (session.running != action||session.commandHandle!==current) return@withContext
                 session.running = null
                 val localized = result.errorCode?.let { errorMessage(container, it, result.output) }
                 session.output = when {
@@ -206,22 +212,8 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                 val label = networkActionLabel(container, action)
                 session.notice = label
                 notifyNetActionResult(container, session, result.errorCode, label)
-                val historyOutput = session.output.take(8_000)
-                val wire = NetHistoryMetadata.actionWireId(action)
-                val summary = "${label} ${resolvedTarget.orEmpty()} ${resolvedPorts.orEmpty()}".trim()
-                val historyOptions = if (action == NetworkAction.PortScan) {
-                    NetHistoryMetadata.encodePortSpec(resolvedPorts)
-                } else {
-                    ""
-                }
-                container.history.save(
-                    ToolId.Net.id,
-                    wire,
-                    summary,
-                    resolvedTarget.orEmpty(),
-                    historyOutput,
-                    historyOptions,
-                )
+                val wire=NetHistoryMetadata.actionWireId(action)
+                container.history.save(ToolId.Net.id,wire,"$label · ${result.errorCode?.name?:"OK"} · ${result.durationMs} ms","","",NetHistoryMetadata.METADATA_ONLY)
                 persist()
             }
         }
@@ -232,6 +224,8 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
     }
     OnToolLeaveUnlessDetached(container, ToolId.Net) {
         handle.cancel()
+        pending=null
+        session.commandHandle=null
         session.running = null
     }
 
@@ -272,8 +266,8 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .mooToolShell(p5 = true, endBorder = false)
         ) {
-        Row(Modifier.fillMaxSize()) {
-            Column(Modifier.width(outputWidth.dp).widthIn(min = 340.dp).fillMaxHeight()) {
+        val outputContent: @Composable (Modifier) -> Unit = { pane ->
+            Column(pane) {
                 Row(
                     Modifier.fillMaxWidth().height(46.dp).background(colors.toolbar).padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -328,12 +322,11 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                     )
                 }
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.Net.id, 0, outputWidth + it, 1) },
-                onReset = { container.setPaneSize(ToolId.Net.id, 0, defaultOutputWidth, 1) }
-            )
+        }
+        val toolsScroll = rememberScrollState()
+        val toolsContent: @Composable (Modifier) -> Unit = { pane ->
             Column(
-                Modifier.weight(1f).widthIn(min = 300.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp)
+                pane.verticalScroll(toolsScroll).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp)
             ) {
                 Section(container.t("net.ipv4Long")) {
                     LabeledField("IPv4", session.ipv4) { session.ipv4 = it; persist() }
@@ -350,9 +343,9 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                                     container.history.save(
                                         ToolId.Net.id,
                                         NetHistoryMetadata.OP_IPV4_TO_LONG,
-                                        value,
-                                        session.ipv4,
-                                        value,
+                                        container.t("net.ipv4Long"),
+                                        "",
+                                        "",NetHistoryMetadata.METADATA_ONLY,
                                     )
                                     persist()
                                 }
@@ -372,9 +365,9 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                                     container.history.save(
                                         ToolId.Net.id,
                                         NetHistoryMetadata.OP_LONG_TO_IPV4,
-                                        value,
-                                        session.longValue,
-                                        value,
+                                        container.t("net.ipv4Long"),
+                                        "",
+                                        "",NetHistoryMetadata.METADATA_ONLY,
                                     )
                                     persist()
                                 }
@@ -442,6 +435,7 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                         )
                         MooButton(
                             container.t("net.scan"),
+                            modifier = Modifier.testTag("net-port-scan"),
                             onClick = { runAction(NetworkAction.PortScan, session.portScanTarget, session.portSpec) },
                             enabled = NetWiringPresentation.runCommandEnabled(
                                 idle = session.running == null,
@@ -507,6 +501,34 @@ fun NetScreen(container: AppContainer, detached: Boolean) {
                 }
             }
         }
+        if (innerWidth < minOutputPane + paneHandle + minToolsPane) {
+            Column(Modifier.fillMaxSize()) {
+                outputContent(Modifier.fillMaxWidth().weight(0.38f))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSoft))
+                toolsContent(Modifier.fillMaxWidth().weight(0.62f))
+            }
+        } else {
+            Row(Modifier.fillMaxSize()) {
+                outputContent(Modifier.width(outputWidth.dp).fillMaxHeight())
+                VerticalPaneHandle(
+                    onDelta = { container.setPaneSize(ToolId.Net.id, 0, outputWidth + it, 1) },
+                    onReset = { container.setPaneSize(ToolId.Net.id, 0, defaultOutputWidth, 1) }
+                )
+                toolsContent(Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+        }
+    }
+    pending?.let{(action,target,ports)->
+        MooOverlay(onDismiss={pending=null}){
+            Column(Modifier.width(460.dp).mooDialogSurface().padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Text(container.t(if(action==NetworkAction.FlushDns)"net.confirmFlush" else "net.confirmScan"),color=colors.textPrimary)
+                Text(listOf(networkActionLabel(container,action),target.orEmpty(),ports.orEmpty()).filter{it.isNotBlank()}.joinToString("\n"),color=colors.textSecondary,fontFamily=FontFamily.Monospace)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    MooButton(container.t("common.run"),onClick={pending=null;runAction(action,target,ports,true)})
+                    MooButton(container.t("common.cancel"),modifier=Modifier.testTag("net-confirm-cancel"),onClick={pending=null})
+                }
+            }
         }
     }
     }

@@ -111,4 +111,12 @@ class NetEngineTest {
             server.close()
         }
     }
+    @Test fun optionAndPrivateWhoisReferralRefusal() {
+        assertFailsWith<NetException>{NetEngine.normalizeHostTarget("-f")}
+        assertFailsWith<NetException>{NetEngine.normalizeWhoisTarget("-f")}
+        assertTrue(NetEngine.validWhoisReferral("whois.example.net"))
+        for(host in listOf("127.0.0.1","evil/path","localhost","-evil.example","example.net:43"))assertTrue(!NetEngine.validWhoisReferral(host))
+        for(ip in listOf("127.0.0.1","10.0.0.1","100.64.0.1","169.254.169.254","192.168.0.1","::1","fc00::1","fe80::1","2001:db8::1"))assertTrue(!NetEngine.publicReferralAddress(InetAddress.getByName(ip)),ip)
+        assertTrue(NetEngine.publicReferralAddress(InetAddress.getByName("8.8.8.8")))
+    }
 }
