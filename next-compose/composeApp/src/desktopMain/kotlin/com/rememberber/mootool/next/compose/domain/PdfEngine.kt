@@ -19,7 +19,7 @@ import kotlin.io.path.fileSize
 import kotlin.io.path.name
 import kotlin.io.path.nameWithoutExtension
 
-enum class PdfTab { Split, Merge }
+enum class PdfTab { Split, Merge, Compress }
 
 enum class PdfSplitRule { Odd, Even, Custom }
 

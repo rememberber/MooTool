@@ -28,7 +28,7 @@ object ImageSvgWiringPresentation {
     }
 
     fun runWriteSvgFile(target: Path, svg: String): WriteSvgOutcome =
-        runCatching { Files.writeString(target, svg, StandardCharsets.UTF_8) }.fold(
+        runCatching { SafeImageOutput.create(target, svg.toByteArray(StandardCharsets.UTF_8)) }.fold(
             onSuccess = { WriteSvgOutcome.Success },
             onFailure = { WriteSvgOutcome.Failure(it) },
         )

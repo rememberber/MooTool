@@ -91,7 +91,7 @@ import java.io.File
 fun PdfScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.pdfSession() }
     DismissModalOverlaysOnDispose(container, ToolId.Pdf) {
-        if (session.busy) session.cancelled = true
+        if (session.busy) { session.cancelled = true; session.compression.stop.set(true) }
         session.dismissModalOverlays()
     }
     val revision by container.sessionManager.revision.collectAsState()
@@ -118,9 +118,11 @@ fun PdfScreen(container: AppContainer, detached: Boolean) {
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
                 actions = buildList {
-                    add(OverflowAction(container.t("common.action.history")) { session.historyOpen = true; refresh() })
-                    add(OverflowAction(container.t("pdf.help")) { session.helpOpen = true; refresh() })
-                    if (!detached) add(OverflowAction(container.t("app.tool.detach")) { container.sessionManager.detach(ToolId.Pdf) })
+                    if (session.tab != PdfTab.Compress && !session.busy) {
+                        add(OverflowAction(container.t("common.action.history")) { session.historyOpen = true; refresh() })
+                        add(OverflowAction(container.t("pdf.help")) { session.helpOpen = true; refresh() })
+                    }
+                    if (!detached && !session.busy) add(OverflowAction(container.t("app.tool.detach")) { container.sessionManager.detach(ToolId.Pdf) })
                 }
             )
         }
@@ -134,13 +136,14 @@ fun PdfScreen(container: AppContainer, detached: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             PdfTab.entries.forEach { tab ->
-                MooToolTab(container.t(tabTitleKey(tab)), selected = session.tab == tab, onClick = {
+                MooToolTab(container.t(tabTitleKey(tab)), selected = session.tab == tab, enabled = !session.busy, onClick = {
                     session.tab = tab
                     session.error = ""
                     refresh()
                 })
             }
             Spacer(Modifier.weight(1f))
+            if (session.tab != PdfTab.Compress) {
             Text(
                 container.t("pdf.toolbar.limits"),
                 color = colors.textMuted,
@@ -168,6 +171,7 @@ fun PdfScreen(container: AppContainer, detached: Boolean) {
                             session.busy,
                             session.splitRows.count { it.selected },
                         )
+                        PdfTab.Compress -> false
                         PdfTab.Merge -> PdfWiringPresentation.canStartMerge(
                             session.busy,
                             session.mergeRows.count { it.selected },
@@ -183,13 +187,16 @@ fun PdfScreen(container: AppContainer, detached: Boolean) {
                     }
                 )
             }
+            }
         }
-        if (session.tab == PdfTab.Split) {
+        if (session.tab == PdfTab.Compress) {
+            PdfCompressionPanel(container,session,Modifier.weight(1f).fillMaxWidth(),::refresh)
+        } else if (session.tab == PdfTab.Split) {
             SplitTable(container, session, Modifier.weight(1f).fillMaxWidth(), ::refresh)
         } else {
             MergeTable(container, session, Modifier.weight(1f).fillMaxWidth(), ::refresh)
         }
-        Row(
+        if (session.tab != PdfTab.Compress) Row(
             modifier = Modifier.fillMaxWidth().mooPdfOutputStrip(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -669,6 +676,7 @@ private fun notifyPdfImportFailure(container: AppContainer, error: Throwable, me
 private fun tabTitleKey(tab: PdfTab): String = when (tab) {
     PdfTab.Split -> "pdf.tab.split"
     PdfTab.Merge -> "pdf.tab.merge"
+    PdfTab.Compress -> "pdf.tab.compress"
 }
 
 private fun ruleKey(rule: PdfSplitRule): String = when (rule) {

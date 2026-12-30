@@ -50,6 +50,12 @@ object QrEngine {
         logo: BufferedImage? = null
     ): ByteArray {
         if (content.trim().isEmpty()) throw QrException("empty", "QR content is required")
+        if (content.length > 7089 || content.toByteArray(Charsets.UTF_8).size > 7089)
+            throw QrException("capacity", "Content is too large for a QR code")
+        if (logo != null) {
+            checkDimensions(logo)
+            if (correction != QrErrorCorrection.H) throw QrException("logo-correction", "Logo requires H error correction")
+        }
         val width = normalizeSize(size)
         val hints = hashMapOf<EncodeHintType, Any>(
             EncodeHintType.ERROR_CORRECTION to levelOf(correction),
@@ -61,6 +67,8 @@ object QrEngine {
         } catch (error: WriterException) {
             throw QrException("capacity", error.message ?: "Content is too large for a QR code")
         }
+        if (matrix.width != width || matrix.height != width)
+            throw QrException("image-size", "Increase QR image size for this content")
         val image = BufferedImage(width, width, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until width) {
             for (x in 0 until width) {
@@ -72,10 +80,8 @@ object QrEngine {
     }
 
     fun decode(image: BufferedImage): String {
+        checkDimensions(image)
         val prepared = flattenOnWhite(image)
-        if (prepared.width > MAX_IMAGE_EDGE || prepared.height > MAX_IMAGE_EDGE) {
-            throw QrException("too-large", "Image edge exceeds $MAX_IMAGE_EDGE pixels")
-        }
         val pixels = IntArray(prepared.width * prepared.height)
         prepared.getRGB(0, 0, prepared.width, prepared.height, pixels, 0, prepared.width)
         val source = RGBLuminanceSource(prepared.width, prepared.height, pixels)
@@ -98,27 +104,30 @@ object QrEngine {
 
     fun decodePng(bytes: ByteArray): String = decode(readImage(bytes))
 
-    fun decodeFile(path: Path): String {
-        val size = Files.size(path)
-        if (size > MAX_IMAGE_BYTES) throw QrException("too-large", "Image exceeds $MAX_IMAGE_BYTES bytes")
-        val bytes = Files.readAllBytes(path)
-        return decodePng(bytes)
+    fun decodeFile(path: Path): String = decode(readImageFile(path))
+
+    fun readFile(path: Path): ByteArray = convertInputError { BoundedImageInput.read(path, MAX_IMAGE_BYTES) }
+
+    fun readImage(bytes: ByteArray): BufferedImage = convertInputError {
+        BoundedImageInput.decode(bytes, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_IMAGE_EDGE.toLong() * MAX_IMAGE_EDGE)
     }
 
-    fun readImage(bytes: ByteArray): BufferedImage {
-        if (bytes.size > MAX_IMAGE_BYTES) throw QrException("too-large", "Image exceeds $MAX_IMAGE_BYTES bytes")
-        return ImageIO.read(ByteArrayInputStream(bytes))
-            ?: throw QrException("invalid-image", "A valid image is required")
+    fun readImageFile(path: Path): BufferedImage = readImage(readFile(path))
+
+    private fun checkDimensions(image: BufferedImage) = convertInputError {
+        BoundedImageInput.guard(image.width, image.height, MAX_IMAGE_EDGE, MAX_IMAGE_EDGE.toLong() * MAX_IMAGE_EDGE)
     }
 
-    fun readImageFile(path: Path): BufferedImage {
-        val size = Files.size(path)
-        if (size > MAX_IMAGE_BYTES) throw QrException("too-large", "Image exceeds $MAX_IMAGE_BYTES bytes")
-        return ImageIO.read(path.toFile())
-            ?: throw QrException("invalid-image", "A valid image is required")
+    private inline fun <T> convertInputError(block: () -> T): T = try {
+        block()
+    } catch (error: ImageException) {
+        throw QrException(error.code, error.message ?: "Invalid image")
+    } catch (error: java.io.IOException) {
+        throw QrException("invalid-image", "Unable to read image")
     }
 
     fun toPng(image: BufferedImage): ByteArray {
+        checkDimensions(image)
         val output = ByteArrayOutputStream()
         if (!ImageIO.write(image, "png", output)) {
             throw QrException("encode", "Unable to write PNG")
@@ -127,6 +136,7 @@ object QrEngine {
     }
 
     fun flattenOnWhite(image: BufferedImage): BufferedImage {
+        checkDimensions(image)
         val rgb = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB)
         val graphics = rgb.createGraphics()
         graphics.color = Color.WHITE
@@ -143,12 +153,15 @@ object QrEngine {
         graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
         graphics.drawImage(qr, 0, 0, size, size, null)
         val logoSize = (size * 0.2).toInt().coerceAtLeast(8)
-        val x = (size - logoSize) / 2
-        val y = (size - logoSize) / 2
+        val ratio = minOf(logoSize.toDouble() / logo.width, logoSize.toDouble() / logo.height)
+        val w = (logo.width * ratio).roundToInt().coerceAtLeast(1)
+        val h = (logo.height * ratio).roundToInt().coerceAtLeast(1)
+        val x = (size - w) / 2
+        val y = (size - h) / 2
         val padding = (size * 0.015).toInt().coerceAtLeast(4)
         graphics.color = Color.WHITE
-        graphics.fillRect(x - padding, y - padding, logoSize + padding * 2, logoSize + padding * 2)
-        graphics.drawImage(logo, x, y, logoSize, logoSize, null)
+        graphics.fillRect(x - padding, y - padding, w + padding * 2, h + padding * 2)
+        graphics.drawImage(logo, x, y, w, h, null)
         graphics.dispose()
         return output
     }

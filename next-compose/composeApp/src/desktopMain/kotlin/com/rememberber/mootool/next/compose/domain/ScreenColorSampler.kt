@@ -4,7 +4,7 @@ import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.image.BufferedImage
-import java.nio.file.Files
+import com.sun.jna.NativeLibrary
 
 data class ScreenCapture(
     val originX: Int,
@@ -19,25 +19,14 @@ object ScreenCaptureAccess {
     fun isMacOs(): Boolean =
         System.getProperty("os.name").orEmpty().lowercase().contains("mac")
 
-    fun promptIfNeeded() {
-        if (!isMacOs()) return
-        val tmp = Files.createTempFile("mootool-compose-tcc", ".png")
-        try {
-            ProcessBuilder("screencapture", "-x", "-R", "0,0,1,1", tmp.toAbsolutePath().toString())
-                .redirectErrorStream(true)
-                .start()
-                .waitFor()
-        } catch (_: Exception) {
-        } finally {
-            runCatching { Files.deleteIfExists(tmp) }
-        }
-    }
-
-    fun openPrivacySettingsIfNeeded(): Boolean {
-        if (!isMacOs()) return false
+    /** Explicit user-initiated capture only. Native permission checks do not read or write screen pixels. */
+    fun macPermissionGranted(): Boolean {
+        if(!isMacOs()) return true
         return runCatching {
-            ProcessBuilder("open", macPrivacySettingsUri()).start()
-            true
+            val cg = NativeLibrary.getInstance("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            fun call(name: String): Boolean =
+                (cg.getFunction(name).invoke(Byte::class.javaPrimitiveType,emptyArray<Any>()) as Number).toInt() != 0
+            call("CGPreflightScreenCaptureAccess") || call("CGRequestScreenCaptureAccess")
         }.getOrDefault(false)
     }
 
@@ -52,41 +41,26 @@ object ScreenCaptureAccess {
 }
 
 object ScreenColorSampler {
-    fun captureAllScreens(): ScreenCapture {
-        return try {
-            captureAllScreensOnce()
-        } catch (first: ColorException) {
-            if (first.code != "permission") throw first
-            ScreenCaptureAccess.promptIfNeeded()
-            try {
-                captureAllScreensOnce()
-            } catch (retry: ColorException) {
-                val opened = ScreenCaptureAccess.openPrivacySettingsIfNeeded()
-                if (retry.code == "permission") {
-                    throw ColorException(
-                        "permission",
-                        retry.message ?: first.message ?: "Screen capture is unavailable",
-                        openedSettings = opened
-                    )
-                }
-                throw retry
-            }
-        }
+    fun captureAllScreens(): ScreenCapture = captureWithPermission(ScreenCaptureAccess::macPermissionGranted, ::captureAllScreensOnce)
+
+    internal fun captureWithPermission(authorized: () -> Boolean, capture: () -> ScreenCapture): ScreenCapture {
+        if (!authorized()) throw ColorException("permission","Screen capture permission was not granted")
+        return capture()
     }
 
     private fun captureAllScreensOnce(): ScreenCapture {
         val devices = GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
         if (devices.isEmpty()) throw ColorException("picker", "No screen is available")
-        val union = Rectangle()
-        devices.forEach { union.add(it.defaultConfiguration.bounds) }
-        if (union.width <= 0 || union.height <= 0) throw ColorException("picker", "Screen bounds are empty")
+        val union = Rectangle(devices.first().defaultConfiguration.bounds)
+        devices.drop(1).forEach { union.add(it.defaultConfiguration.bounds) }
+        if (union.width <= 0 || union.height <= 0 || union.width > 32768 || union.height > 32768 || union.width.toLong()*union.height > 32_000_000) throw ColorException("picker", "Screen bounds exceed capture limit")
         val mosaic = BufferedImage(union.width, union.height, BufferedImage.TYPE_INT_RGB)
         val graphics = mosaic.createGraphics()
         try {
             devices.forEach { device ->
                 val bounds = device.defaultConfiguration.bounds
                 val robot = Robot(device)
-                val shot = robot.createScreenCapture(Rectangle(0, 0, bounds.width, bounds.height))
+                val shot = robot.createScreenCapture(bounds)
                 graphics.drawImage(shot, bounds.x - union.x, bounds.y - union.y, null)
             }
         } catch (error: Exception) {
@@ -98,6 +72,14 @@ object ScreenColorSampler {
             throw ColorException("permission", "Screen capture returned a blank image; grant screen recording permission and retry")
         }
         return ScreenCapture(union.x, union.y, mosaic)
+    }
+
+    /** A validated region view; the eventual image encoder runs off Swing and can only see these pixels. */
+    internal fun region(capture: ScreenCapture, rect: ImageCropRect): BufferedImage {
+        BoundedImageInput.guard(rect.width,rect.height)
+        if(rect.x<0||rect.y<0||rect.x.toLong()+rect.width>capture.image.width||rect.y.toLong()+rect.height>capture.image.height)
+            throw ImageException("crop","Region outside the screen capture")
+        return capture.image.getSubimage(rect.x,rect.y,rect.width,rect.height)
     }
 
     fun colorAt(capture: ScreenCapture, screenX: Int, screenY: Int): RgbColor {

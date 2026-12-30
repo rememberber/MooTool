@@ -1,3 +1,7 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
+import java.util.concurrent.TimeUnit
+import java.nio.file.Files
 import org.gradle.api.tasks.testing.Test
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -228,6 +232,54 @@ compose.desktop {
         buildTypes.release.proguard {
             isEnabled.set(false)
         }
+    }
+}
+
+// Compose 1.12.0 strips native JDK commands by default. Our Regex/PDF/SVG
+// workers intentionally launch the same private runtime; retaining its Java
+// executable is mandatory. The pinned plugin exposes this internal task input;
+// fail at build time if its contract changes instead of shipping a broken app.
+tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask>().configureEach {
+    stripNativeCommands.set(false)
+    doLast {
+        val binary = destinationDir.get().asFile.resolve("bin/" + if (osName.contains("win")) "java.exe" else "java")
+        check(binary.isFile && binary.canExecute()) { "Worker Java launcher is missing from the generated private runtime" }
+    }
+}
+tasks.matching { it.name == "createDistributable" }.configureEach {
+    val fixture=rootProject.file("scripts/fixtures/PackagedWorkerSmoke.java")
+    inputs.file(fixture)
+    doLast {
+        val root=layout.buildDirectory.dir("compose/binaries/main/app").get().asFile
+        val name=if(osName.contains("win")) "java.exe" else "java"
+        val matches=root.walkTopDown().filter{it.isFile&&it.name==name&&it.parentFile.name=="bin"&&it.invariantSeparatorsPath.contains("/runtime/")}.toList()
+        check(matches.size==1 && matches.single().canExecute()) { "Expected exactly one packaged worker Java launcher: ${matches.size}" }
+        val process=ProcessBuilder(matches.single().absolutePath,"-version").redirectErrorStream(true).start()
+        try {
+            check(process.waitFor(15,TimeUnit.SECONDS)&&process.exitValue()==0) { "Packaged Java launcher could not start" }
+            println("Packaged worker Java launcher verified: "+process.inputStream.bufferedReader().readText().lineSequence().firstOrNull())
+        } finally { if(process.isAlive)process.destroyForcibly() }
+        // Exercise the actual sealed distribution's worker process protocol, not the Gradle JVM.
+        val appDirs=root.walkTopDown().filter{it.isDirectory&&!it.invariantSeparatorsPath.contains("/runtime/")&&(it.listFiles()?.any{f->f.extension=="jar"}==true)&&(it.listFiles()?.any{f->f.extension=="cfg"&&f.name!="jvm.cfg"}==true)}.toList()
+        check(appDirs.size==1) { "Expected one packaged application classpath: ${appDirs.size}" }
+        val appCp=appDirs.single().absolutePath+File.separator+"*"
+        val javac=File(System.getProperty("java.home"),"bin/"+if(osName.contains("win"))"javac.exe" else "javac")
+        check(javac.isFile&&javac.canExecute()) { "Build JDK compiler not found for isolated worker smoke" }
+        Files.createDirectories(temporaryDir.toPath())
+        val probe=Files.createTempDirectory(temporaryDir.toPath(),"worker-fixture-").toFile()
+        fun runProbe(command:List<String>,name:String,seconds:Long) {
+            val log=probe.resolve("$name.log")
+            val child=ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log).start()
+            try {
+                check(child.waitFor(seconds,TimeUnit.SECONDS)&&child.exitValue()==0) {"$name failed: "+log.readText().takeLast(8192)}
+                println(log.readText().takeLast(8192))
+            }finally{if(child.isAlive)child.destroyForcibly()}
+        }
+        try {
+            runProbe(listOf(javac.absolutePath,"--release","21","-cp",appCp,"-d",probe.absolutePath,fixture.absolutePath),"worker-compile",30)
+            val home=probe.resolve("home").also{it.mkdirs()}
+            runProbe(listOf(matches.single().absolutePath,"-Duser.home="+home.absolutePath,"-cp",probe.absolutePath+File.pathSeparator+appCp,"PackagedWorkerSmoke",probe.absolutePath),"packaged-workers",120)
+        }finally{probe.deleteRecursively()}
     }
 }
 

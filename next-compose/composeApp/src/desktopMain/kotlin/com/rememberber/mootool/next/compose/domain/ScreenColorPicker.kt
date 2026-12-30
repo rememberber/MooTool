@@ -44,6 +44,7 @@ object ScreenColorPicker {
             SwingUtilities.invokeLater { show(capture, copy, onPicked, onCancel) }
             return
         }
+        dismissActive()
         val overlays = mutableListOf<JWindow>()
         val preview = PreviewWindow(copy)
         var closed = false
@@ -95,19 +96,21 @@ object ScreenColorPicker {
             }
         }
 
+        try {
         GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.forEach { device ->
             val bounds = device.defaultConfiguration.bounds
             val overlay = OverlayWindow(capture, bounds)
             overlay.addMouseListener(mouse)
             overlay.addMouseMotionListener(motion)
-            overlay.isVisible = true
             overlays += overlay
+            overlay.isVisible = true
         }
         preview.isVisible = true
         val pointer = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull()
             ?: Point(capture.originX, capture.originY)
         preview.update(capture, pointer.x, pointer.y)
         overlays.firstOrNull()?.requestFocus()
+        }catch(error:Exception){closeAnd{};throw ColorException("picker","Screen picker could not open")}
     }
 }
 

@@ -7,6 +7,9 @@ internal object ImageSvg {
     fun convert(image: BufferedImage, options: ImageVectorizeOptions): String {
         ImageEngine.normalizeVectorizeOptions(options)
         ImageEngine.guardPixels(image)
+        val pixelCount = image.width.toLong() * image.height
+        if (pixelCount > 1_000_000 || (image.width.toLong()+2)*(image.height.toLong()+2)*options.colorCount > 8_000_000)
+            throw ImageException("too-large", "Resize before vectorizing this image")
         val tracerOptions = tracerOptions(options)
         val palette = if (options.preset == ImageSvgPreset.Bw) {
             blackAndWhitePalette(hasTransparency(image))
@@ -14,6 +17,7 @@ internal object ImageSvg {
             buildPalette(image, options.colorCount)
         }
         val svg = ImageTracer.imageToSVG(image, tracerOptions, palette)
+        if (svg.length > 8_388_608) throw ImageException("too-large", "SVG output exceeds size limit")
         if (!svg.contains("<svg") || !svg.contains("<path")) {
             throw ImageException("svg-invalid", "Vectorizer returned invalid SVG output")
         }

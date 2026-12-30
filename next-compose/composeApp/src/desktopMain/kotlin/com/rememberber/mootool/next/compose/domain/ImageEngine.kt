@@ -66,6 +66,8 @@ object ImageEngine {
     private val rawBase64Pattern = Regex("^[A-Za-z0-9+/=\\s]+$")
 
     fun scaledDimensions(width: Int, height: Int, scale: Float): ImageSize {
+        BoundedImageInput.guard(width, height)
+        if (!scale.isFinite()) throw ImageException("invalid-image", "Invalid scale")
         val normalized = scale.coerceIn(0.1f, 1f)
         return ImageSize(
             width = max(1, (width * normalized).roundToInt()),
@@ -110,6 +112,7 @@ object ImageEngine {
     }
 
     fun ensureImageDataUrl(value: String): String {
+        if (value.length > BoundedImageInput.MAX_BYTES * 4L / 3 + 128) throw ImageException("too-large", "Encoded image exceeds the byte limit")
         val trimmed = value.trim()
         if (dataUrlPattern.containsMatchIn(trimmed)) return trimmed
         if (rawBase64Pattern.matches(trimmed) && trimmed.isNotEmpty()) {
@@ -128,14 +131,15 @@ object ImageEngine {
     }
 
     fun decode(bytes: ByteArray): BufferedImage {
-        val image = ImageIO.read(ByteArrayInputStream(bytes))
-            ?: throw ImageException("invalid-image", "Unable to read image")
+        val image = BoundedImageInput.decode(bytes)
         val oriented = ImageOrientation.apply(image, ImageOrientation.jpegOrientation(bytes))
         guardPixels(oriented)
         return oriented
     }
 
     fun decodeFile(bytes: ByteArray): BufferedImage = decode(bytes)
+
+    fun readFile(path: java.nio.file.Path): ByteArray = BoundedImageInput.read(path)
 
     fun toPng(image: BufferedImage): ByteArray = encode(image, ImageOutputFormat.Png, 0.92f)
 
@@ -184,7 +188,9 @@ object ImageEngine {
     }
 
     fun watermark(image: BufferedImage, options: WatermarkImageOptions): BufferedImage {
+        guardPixels(image)
         val text = options.text.trim()
+        if (text.length > 512 || !options.opacity.isFinite()) throw ImageException("watermark-text", "Invalid watermark text or opacity")
         if (text.isEmpty()) throw ImageException("watermark-text", "Watermark text is required")
         val output = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
         val graphics = output.createGraphics()
@@ -222,6 +228,7 @@ object ImageEngine {
     }
 
     fun crop(image: BufferedImage, rect: ImageCropRect): BufferedImage {
+        guardPixels(image)
         val x = max(0, rect.x)
         val y = max(0, rect.y)
         val width = min(image.width - x, max(1, rect.width))
@@ -345,26 +352,29 @@ object ImageEngine {
     }
 
     fun guardPixels(image: BufferedImage) {
-        if (image.width.toLong() * image.height.toLong() > MAX_PIXELS) {
-            throw ImageException("too-large", "Image exceeds the 16 megapixel limit")
-        }
+        BoundedImageInput.guard(image.width, image.height)
     }
 
     fun encode(image: BufferedImage, format: ImageOutputFormat, quality: Float): ByteArray {
+        guardPixels(image)
+        if (!quality.isFinite()) throw ImageException("encode", "Invalid image quality")
         val output = ByteArrayOutputStream()
         if (format == ImageOutputFormat.Jpeg) {
             val rgb = if (image.type == BufferedImage.TYPE_INT_RGB) image else flattenWhite(image)
             val writers = ImageIO.getImageWritersByFormatName("jpeg")
             if (!writers.hasNext()) throw ImageException("encode", "JPEG writer is unavailable")
             val writer = writers.next()
-            writer.output = ImageIO.createImageOutputStream(output)
+            try {
+            javax.imageio.stream.MemoryCacheImageOutputStream(output).use { stream ->
+            writer.output = stream
             val param = writer.defaultWriteParam
             if (param.canWriteCompressed()) {
                 param.compressionMode = ImageWriteParam.MODE_EXPLICIT
                 param.compressionQuality = quality.coerceIn(0.01f, 1f)
             }
             writer.write(null, IIOImage(rgb, null, null), param)
-            writer.dispose()
+            }
+            } finally { writer.dispose() }
         } else {
             if (!ImageIO.write(image, "png", output)) throw ImageException("encode", "PNG writer is unavailable")
         }

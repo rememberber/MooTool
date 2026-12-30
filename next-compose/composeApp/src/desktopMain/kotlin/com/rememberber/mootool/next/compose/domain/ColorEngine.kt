@@ -293,16 +293,27 @@ object ColorEngine {
         )
     }
 
-    fun bestTextColor(color: RgbColor): String {
-        val luminance = (0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b) / 255.0
-        return if (luminance > 0.55) "#000000" else "#FFFFFF"
+    fun relativeLuminance(color: RgbColor): Double {
+        fun linear(v: Int): Double {
+            val x = v.coerceIn(0,255) / 255.0
+            return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
     }
+
+    fun contrastRatio(a: RgbColor, b: RgbColor): Double {
+        val x = relativeLuminance(a); val y = relativeLuminance(b)
+        return (maxOf(x,y) + 0.05) / (minOf(x,y) + 0.05)
+    }
+
+    fun bestTextColor(color: RgbColor): String =
+        if (contrastRatio(color,RgbColor(0,0,0)) >= contrastRatio(color,RgbColor(255,255,255))) "#000000" else "#FFFFFF"
 
     fun rgbToHex(r: Int, g: Int, b: Int): String =
         "#" + listOf(r, g, b).joinToString("") { clamp(it).toString(16).padStart(2, '0') }.uppercase()
 
     fun sampleRgba(pixels: ByteArray, width: Int, height: Int, x: Double, y: Double): RgbColor? {
-        if (width <= 0 || height <= 0 || pixels.size < width * height * 4) return null
+        if (width <= 0 || height <= 0 || pixels.size.toLong() < width.toLong() * height.toLong() * 4L) return null
         val pixelX = kotlin.math.floor(x).toInt().coerceIn(0, width - 1)
         val pixelY = kotlin.math.floor(y).toInt().coerceIn(0, height - 1)
         val offset = (pixelY * width + pixelX) * 4

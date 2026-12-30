@@ -6,6 +6,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScreenColorSamplerTest {
+    @kotlin.test.Test fun regionOnlyEncodesSelectedPixels() {
+        val all=BufferedImage(3,2,BufferedImage.TYPE_INT_RGB);all.setRGB(0,0,0xFF0000);all.setRGB(2,1,0x123456)
+        val view=ScreenColorSampler.region(ScreenCapture(0,0,all),ImageCropRect(2,1,1,1))
+        val decoded=ImageEngine.decode(ImageEngine.toPng(view))
+        kotlin.test.assertEquals(1,decoded.width);kotlin.test.assertEquals(1,decoded.height)
+        kotlin.test.assertEquals(0x123456,decoded.getRGB(0,0) and 0xffffff)
+        kotlin.test.assertFailsWith<ImageException>{ScreenColorSampler.region(ScreenCapture(0,0,all),ImageCropRect(2,1,2,1))}
+    }
+    @kotlin.test.Test fun deniedPermissionDoesNotCaptureOrWritePixels() {
+        var called=false
+        val error=kotlin.test.assertFailsWith<ColorException>{ScreenColorSampler.captureWithPermission({false}){called=true;error("not reached")}}
+        kotlin.test.assertEquals("permission",error.code);kotlin.test.assertFalse(called)
+        val pixel=BufferedImage(1,1,BufferedImage.TYPE_INT_RGB);pixel.setRGB(0,0,0x123456)
+        val fixture=ScreenColorSampler.captureWithPermission({true}){ScreenCapture(0,0,pixel)}
+        kotlin.test.assertEquals(RgbColor(18,52,86),ScreenColorSampler.colorAt(fixture,0,0))
+    }
+
     @Test
     fun samplesNegativeOriginAndZooms() {
         val image = BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB)

@@ -15,84 +15,41 @@ import kotlinx.coroutines.withContext
 
 object TrayDesktopActions {
     fun pickColor(container: AppContainer, showWindow: () -> Unit) {
-        showWindow()
-        container.openTool(ToolId.ColorBoard)
-        val session = container.sessionManager.colorSession()
-        session.picking = true
-        session.error = ""
-        session.notice = container.t("common.processing")
-        container.sessionManager.bump()
-        val copy = ScreenPickerCopy(container.t("color.pickerOverlayHint"), container.t("color.pickerOverlayKeys"))
-        container.scope.launch(Dispatchers.Default) {
-            val capture = runCatching { ScreenColorSampler.captureAllScreens() }
-            withContext(Dispatchers.Swing) {
-                capture.onSuccess { image ->
-                    ScreenColorPicker.show(
-                        image,
-                        copy,
-                        onPicked = { color ->
-                            session.picking = false
-                            session.primary = color
-                            session.code = ColorEngine.formatColor(color, session.format)
-                            session.notice = container.t("color.picker")
-                            session.error = ""
-                            container.sessionManager.bump()
-                        },
-                        onCancel = {
-                            session.picking = false
-                            session.notice = container.t("color.pickerCancelled")
-                            session.error = ""
-                            container.sessionManager.bump()
-                        }
-                    )
-                }.onFailure { error ->
-                    session.picking = false
-                    session.notice = ""
-                    session.error = ScreenCaptureFailureMessages.trayCaptureMessage({ container.t(it) }, error)
-                    container.sessionManager.bump()
-                }
-            }
+        showWindow();container.openTool(ToolId.ColorBoard)
+        val session=container.sessionManager.colorSession();if(session.picking)return
+        val generation=++session.pickGeneration
+        session.picking=true;session.error="";session.notice=container.t("common.processing");container.sessionManager.bump()
+        val copy=ScreenPickerCopy(container.t("color.pickerOverlayHint"),container.t("color.pickerOverlayKeys"))
+        container.scope.launch(Dispatchers.Swing) {
+            try{
+                val shot=withContext(Dispatchers.Default){ScreenColorSampler.captureAllScreens()}
+                if(session.pickGeneration!=generation)return@launch
+                ScreenColorPicker.show(shot,copy,onPicked={color->
+                    if(session.pickGeneration==generation){session.picking=false;session.primary=color;session.code=ColorEngine.formatColor(color,session.format);session.notice=container.t("color.picker");session.error="";container.sessionManager.persistColor();container.sessionManager.bump()}
+                },onCancel={if(session.pickGeneration==generation){session.picking=false;session.notice=container.t("color.pickerCancelled");session.error="";container.sessionManager.bump()}})
+            }catch(error:Exception){if(session.pickGeneration==generation){session.picking=false;session.notice="";if(error !is kotlinx.coroutines.CancellationException)session.error=ScreenCaptureFailureMessages.trayCaptureMessage({container.t(it)},error);container.sessionManager.bump()}}
         }
     }
-
     fun captureScreenshot(container: AppContainer, showWindow: () -> Unit) {
-        showWindow()
-        container.openTool(ToolId.Image)
-        val session = container.sessionManager.imageSession()
-        session.error = ""
-        session.notice = container.t("common.processing")
-        container.sessionManager.bump()
-        container.scope.launch(Dispatchers.Default) {
-            val capture = runCatching { ScreenColorSampler.captureAllScreens() }
-            withContext(Dispatchers.Swing) {
-                capture.onSuccess { image ->
-                    ScreenRegionPicker.show(
-                        image,
-                        container::t,
-                        onPicked = { region ->
-                            runCatching {
-                                val saved = container.imageLibrary.save(ImageEngine.timestampName("Screenshot"), region, false)
-                                session.currentName = saved.name
-                                session.selectedNames = listOf(saved.name)
-                                session.notice = container.t("image.imported")
-                                session.error = ""
-                            }.onFailure {
-                                session.error = it.message.orEmpty()
-                            }
-                            container.sessionManager.bump()
-                        },
-                        onCancel = {
-                            session.notice = container.t("image.captureCancelled")
-                            session.error = ""
-                            container.sessionManager.bump()
-                        }
-                    )
-                }.onFailure { error ->
-                    session.notice = ""
-                    session.error = ScreenCaptureFailureMessages.trayCaptureMessage({ container.t(it) }, error)
-                    container.sessionManager.bump()
-                }
-            }
+        showWindow();container.openTool(ToolId.Image)
+        val session=container.sessionManager.imageSession();if(session.busy)return
+        val generation=++session.workGeneration;val library=container.imageLibrary
+        fun current()=session.workGeneration==generation&&!session.cancelled
+        session.busy=true;session.cancelled=false;session.error="";session.notice=container.t("common.processing");container.sessionManager.bump()
+        container.scope.launch(Dispatchers.Swing) {
+            try{
+                val shot=withContext(Dispatchers.Default){ScreenColorSampler.captureAllScreens()}
+                if(!current()){if(session.completeWork(generation))container.sessionManager.bump();return@launch}
+                ScreenRegionPicker.show(shot,container::t,onPicked={region->
+                    if(current())container.scope.launch(Dispatchers.Swing){
+                        try{
+                            val asset=withContext(Dispatchers.IO){if(!current())throw kotlinx.coroutines.CancellationException("Cancelled");library.save(ImageEngine.timestampName("Screenshot"),region,false)}
+                            if(current()){session.currentName=asset.name;session.selectedNames=listOf(asset.name);session.libraryRevision++;session.notice=container.t("image.imported");session.error="";container.sessionManager.persistImage()}
+                        }catch(error:Exception){if(current()&&error !is kotlinx.coroutines.CancellationException)session.error=ScreenCaptureFailureMessages.trayCaptureMessage({container.t(it)},error)}
+                        finally{if(session.completeWork(generation))container.sessionManager.bump()}
+                    } else if(session.completeWork(generation))container.sessionManager.bump()
+                },onCancel={if(session.completeWork(generation)){session.notice=container.t("image.captureCancelled");session.error="";container.sessionManager.bump()}})
+            }catch(error:Exception){if(session.completeWork(generation)){session.notice="";if(!session.cancelled&&error !is kotlinx.coroutines.CancellationException)session.error=ScreenCaptureFailureMessages.trayCaptureMessage({container.t(it)},error);container.sessionManager.bump()}}
         }
     }
 

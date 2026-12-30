@@ -31,7 +31,7 @@ object MessageBoardEngine {
     )
 
     fun clip(message: String): String =
-        if (message.length <= MAX_LENGTH) message else message.substring(0, MAX_LENGTH)
+        if (message.length <= MAX_LENGTH) message else message.substring(0, if (message[MAX_LENGTH-1].isHighSurrogate() && message[MAX_LENGTH].isLowSurrogate()) MAX_LENGTH-1 else MAX_LENGTH)
 
     fun normalizeSize(value: Int): Int = value.coerceIn(MIN_SIZE, MAX_SIZE)
 

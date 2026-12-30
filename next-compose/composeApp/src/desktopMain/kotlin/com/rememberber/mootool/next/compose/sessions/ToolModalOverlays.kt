@@ -70,6 +70,7 @@ internal fun ColorSession.dismissModalOverlays() {
     historyOpen = false
     favoritesOpen = false
     saveFavoriteOpen = false
+    pickGeneration++
     picking = false
     ScreenColorPicker.dismissActive()
 }
@@ -88,6 +89,10 @@ internal fun ImageSession.dismissModalOverlays() {
     renameOpen = false
     saveOpen = false
     deleteOpen = false
+    base64Mode = null
+    base64Text = ""
+    workGeneration++
+    cancelled = true
     busy = false
     ScreenRegionPicker.dismissActive()
 }

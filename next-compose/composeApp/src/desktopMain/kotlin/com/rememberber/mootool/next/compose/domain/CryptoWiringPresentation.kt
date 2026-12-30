@@ -53,6 +53,7 @@ object CryptoWiringPresentation {
     fun randomGenerateActionEnabled(kind: RandomKind, randomLength: Int): Boolean =
         when (kind) {
             RandomKind.Uuid -> true
+            RandomKind.Password -> randomLength in 4..CryptoEngine.MAX_RANDOM_LENGTH
             else ->
                 randomLength in CryptoEngine.MIN_RANDOM_LENGTH..CryptoEngine.MAX_RANDOM_LENGTH
         }

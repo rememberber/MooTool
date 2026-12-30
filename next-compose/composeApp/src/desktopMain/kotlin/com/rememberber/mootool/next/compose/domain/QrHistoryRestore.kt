@@ -13,6 +13,7 @@ object QrHistoryRestore {
         if (meta?.operation == "recognize") {
             session.tab = QrTab.Recognize
             session.recognitionName = item.input
+            session.recognitionBytes = null
             session.recognitionResult = item.output
             return
         }
@@ -36,10 +37,17 @@ object QrHistoryRestore {
     }
 
     private fun decodeDataUrlPng(output: String): ByteArray? {
+        if (output.length > QrEngine.MAX_IMAGE_BYTES * 4L / 3 + 128) return null
         val trimmed = output.trim()
         val prefix = "data:image/png;base64,"
         if (!trimmed.startsWith(prefix, ignoreCase = true)) return null
         val payload = trimmed.substring(prefix.length)
-        return runCatching { Base64.getDecoder().decode(payload) }.getOrNull()
+        return runCatching {
+            val bytes = Base64.getDecoder().decode(payload)
+            // Validate dimensions and format before allowing the UI preview to decode it.
+            QrEngine.readImage(bytes)
+            if (!bytes.take(8).toByteArray().contentEquals(byteArrayOf(0x89.toByte(),0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a))) return null
+            bytes
+        }.getOrNull()
     }
 }

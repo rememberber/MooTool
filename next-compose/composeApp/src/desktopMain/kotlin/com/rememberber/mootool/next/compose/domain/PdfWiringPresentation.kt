@@ -8,6 +8,7 @@ object PdfWiringPresentation {
         when (tab) {
             PdfTab.Split -> splitCount
             PdfTab.Merge -> mergeCount
+            PdfTab.Compress -> 0
         }
 
     fun limitReached(tab: PdfTab, splitCount: Int, mergeCount: Int): Boolean =

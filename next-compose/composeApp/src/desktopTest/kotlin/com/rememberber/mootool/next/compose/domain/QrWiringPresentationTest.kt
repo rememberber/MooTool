@@ -48,6 +48,7 @@ class QrWiringPresentationTest {
         val file = Files.createTempFile("qr-out-", ".png")
         try {
             val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+            Files.delete(file)
             val outcome = QrWiringPresentation.runWritePngFile(file.toFile(), bytes)
             assertTrue(outcome is QrWiringPresentation.WritePngOutcome.Success)
             assertEquals(bytes.size.toLong(), Files.size(file))

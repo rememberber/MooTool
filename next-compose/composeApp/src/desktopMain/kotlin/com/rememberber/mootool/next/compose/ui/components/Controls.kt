@@ -625,7 +625,8 @@ fun MooTextField(
     hostsContent: Boolean = false,
     enabled: Boolean = true,
     fieldModifier: Modifier = Modifier,
-    readOnly: Boolean = false
+    readOnly: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val colors = MooTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -721,6 +722,7 @@ fun MooTextField(
             onValueChange = onValueChange,
             enabled = enabled,
             readOnly = readOnly,
+            visualTransformation = visualTransformation,
             singleLine = singleLine,
             textStyle = TextStyle(
                 color = colors.textPrimary,

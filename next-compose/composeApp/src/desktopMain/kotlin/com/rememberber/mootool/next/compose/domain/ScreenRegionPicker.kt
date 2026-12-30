@@ -39,6 +39,7 @@ object ScreenRegionPicker {
             SwingUtilities.invokeLater { show(capture, translate, onPicked, onCancel) }
             return
         }
+        dismissActive()
         val overlays = mutableListOf<RegionOverlayWindow>()
         var closed = false
         var selection: ImageCropRect? = null
@@ -60,8 +61,8 @@ object ScreenRegionPicker {
         }
 
         fun acceptSelection(rect: ImageCropRect) {
-            val cropped = ImageEngine.crop(capture.image, rect)
-            closeAnd { onPicked(cropped) }
+            try { val cropped = ScreenColorSampler.region(capture, rect);closeAnd { onPicked(cropped) } }
+            catch (_:Exception){closeAnd(onCancel)}
         }
 
         fun repaintAll() {
@@ -189,6 +190,7 @@ object ScreenRegionPicker {
             }
         }
 
+        try {
         GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.forEach { device ->
             val bounds = device.defaultConfiguration.bounds
             val overlay = RegionOverlayWindow(
@@ -199,10 +201,11 @@ object ScreenRegionPicker {
             )
             overlay.addMouseListener(mouse)
             overlay.addMouseMotionListener(motion)
-            overlay.isVisible = true
             overlays += overlay
+            overlay.isVisible = true
         }
         overlays.firstOrNull()?.requestFocus()
+        }catch(error:Exception){closeAnd{};throw ColorException("picker","Region picker could not open")}
     }
 }
 

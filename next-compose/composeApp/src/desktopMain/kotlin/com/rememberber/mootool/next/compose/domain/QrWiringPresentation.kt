@@ -56,7 +56,7 @@ object QrWiringPresentation {
     }
 
     fun runWritePngFile(file: File, pngBytes: ByteArray): WritePngOutcome =
-        runCatching { file.writeBytes(pngBytes) }.fold(
+        runCatching { SafeImageOutput.create(file.toPath(), pngBytes) }.fold(
             onSuccess = { WritePngOutcome.Success },
             onFailure = { WritePngOutcome.Failure(it) },
         )
