@@ -2,16 +2,16 @@
 
 使用 **OpenJDK + OpenJFX（JavaFX）** 开发的跨平台桌面工具箱独立产品线。采用用户已确认的 **Precision Workspace** 独立设计语言；保留功能兼容目标，不复制 Electron 的布局与视觉。
 
-当前稳定版：[**1.0.0**](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0)。产品 ID `next-fx`，完整名称 `MooTool Next FX`。
+当前稳定版：[**1.0.1**](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.1)。产品 ID `next-fx`，完整名称 `MooTool Next FX`。
 
 ## 下载与首次使用
 
 | 平台 | 手动安装包 |
 | --- | --- |
-| macOS Apple Silicon (ARM64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-arm64.dmg) |
-| macOS Intel (x64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-macos-x64.dmg) |
-| Windows x64 | [ZIP](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-windows-x64.zip) |
-| Linux x64 | [tar.gz](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.0/MooTool-Next-FX-1.0.0-linux-x64.tar.gz) |
+| macOS Apple Silicon (ARM64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-macos-arm64.dmg) |
+| macOS Intel (x64) | [DMG](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-macos-x64.dmg) |
+| Windows x64 | [ZIP](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-windows-x64.zip) |
+| Linux x64 | [tar.gz](https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-linux-x64.tar.gz) |
 
 macOS：打开 DMG，将独立应用拖入「应用程序」；应用为 ad-hoc 签名、未进行 Apple 公证，请遵循系统安全提示。Windows/Linux：解压整个目录后从其中的启动器打开，保留随附运行时，无需另外安装 Java。请勿将其他 MooTool 产品的应用或数据目录覆盖。
 
@@ -66,4 +66,4 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 25)" # macOS example
 
 1.0.0 已按精确候选完成工程验收并正式发布；后续继续进行真实交互与平台体验优化。
 
-1.0.1 候选版新增可选的 **JavaFX 默认（Modena）** 外观：设置 → 外观 → 主题。使用 JavaFX 自带的标准控件样式，即时切换并保存选择；默认仍为 Precision 跟随系统，已有强调色设置保留。此新增功能尚未随 1.0.0 稳定版发布。
+1.0.1 正式版新增可选的 **JavaFX 默认（Modena）** 外观：设置 → 外观 → 主题。使用 JavaFX 自带的标准控件样式，即时切换并保存选择；默认仍为 Precision 跟随系统，已有强调色设置保留。此功能已随 1.0.1 稳定版发布。

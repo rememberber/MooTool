@@ -18,7 +18,7 @@ MooTool 各产品独立安装、独立存储、独立版本及更新通道，可
 | **Next CPUI** | 独立 Rust / CPUI 原生工具箱，紧凑工作区、无 WebView。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [使用指南](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart 桌面工作台，26 个本地工具，JSON 与随手记常驻。 | [下载 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [使用指南](next-flutter/README.md) |
 | **Next macOS Native** | SwiftUI / AppKit 原生界面，macOS Apple Silicon 与 Intel。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [使用指南](next-macos-native/README.md) |
-| **Next FX** | OpenJDK / JavaFX 精致独立工作台，26 个本地工具、独立签名更新。 | [下载 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0) | [使用指南](next-fx/README.md) |
+| **Next FX** | OpenJDK / JavaFX 精致独立工作台，26 个本地工具、独立签名更新。 | [下载 1.0.1](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.1) | [使用指南](next-fx/README.md) |
 
 以 Electron 1.6.1 / Classic 2.0.2 / Tauri 1.2.0 的 Apple Silicon DMG 为例：**Electron 约 128 MiB，Classic 约 122 MiB，Tauri 约 19 MiB**。这是压缩安装包体积，并非安装后体积或内存测量；Windows/Linux 包型有所不同。Electron 仍是当前推荐的主力版本，注重轻量安装体验可选择 Tauri。
 

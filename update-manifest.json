@@ -3693,6 +3693,55 @@
               "size": 123996283
             }
           ]
+        },
+        {
+          "version": "1.0.1",
+          "title": "MooTool Next FX 1.0.1",
+          "notes": "新增可选 JavaFX 内置 Modena 主题，设置即时生效并保留原有 Precision 主题、默认系统外观和签名更新。根清单仅供手动下载发现，客户端使用独立签名清单。",
+          "prerelease": false,
+          "releaseUrl": "https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.1",
+          "assets": [
+            {
+              "platform": "darwin",
+              "architecture": "arm64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.1-macos-arm64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-macos-arm64.dmg",
+              "sha512": "Qx1OV5L6gg/EoWCjxF6hxxhh64hR+iR/iKBRu1XtpsZfhoO3GD05CDJnw5lm8g1fv4F1S1HyAnu7REEuNpkjXQ==",
+              "size": 119784775
+            },
+            {
+              "platform": "darwin",
+              "architecture": "x64",
+              "packageType": "dmg",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.1-macos-x64.dmg",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-macos-x64.dmg",
+              "sha512": "XnzuCf3qHjEXHM/3y/TTwt1tgdFQP4WkKRtasOEoDH2MJ7fxI9FGtXMjVI+Tiho2ojEahg7i+NTV7xHgLWmDUw==",
+              "size": 121683892
+            },
+            {
+              "platform": "win32",
+              "architecture": "x64",
+              "packageType": "zip",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.1-windows-x64.zip",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-windows-x64.zip",
+              "sha512": "km0tyYU5lbWecTDI1YdPssJdZ/ItaRlCHqzbgrPN9v2gdsAue39scpKo09s6QxESnydaNotQHOY+Ad92cUc7OA==",
+              "size": 119342141
+            },
+            {
+              "platform": "linux",
+              "architecture": "x64",
+              "packageType": "tar.gz",
+              "priority": 10,
+              "fileName": "MooTool-Next-FX-1.0.1-linux-x64.tar.gz",
+              "url": "https://github.com/rememberber/MooTool/releases/download/next-fx-v1.0.1/MooTool-Next-FX-1.0.1-linux-x64.tar.gz",
+              "sha512": "4uDXIHXmA88Zq5HASBo5uAorpjURu5WyyqiOm4NugnO700QyZuK3xKcUmJIR8euRR31dTzXBMcno65/RC/fIRw==",
+              "size": 123998269
+            }
+          ]
         }
       ]
     }
