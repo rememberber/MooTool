@@ -28,6 +28,40 @@ class ComposeUpdateTrustTest {
     private fun sign(body: ByteArray, domain: String = "mootool-next-compose-update-v1\n"): ByteArray =
         Signature.getInstance("Ed25519").run { initSign(key.private); update(domain.toByteArray()); update(body); sign() }
 
+    @Test fun nativeLauncherClasspathUsesTargetSeparatorAndRejectsAliases() {
+        val root = Files.createTempDirectory("compose-native-cfg-").toRealPath()
+        val app = Files.createDirectory(root.resolve("app"))
+        val cfg = app.resolve("MooTool Next Compose.cfg")
+        val name = "composeApp-desktop-" + "a".repeat(32) + ".jar"
+        val main = Files.write(app.resolve(name), byteArrayOf(1))
+        val prefix = "app.classpath=\$APPDIR"
+        val mainClass = "app.mainclass=com.rememberber.mootool.next.compose.MainKt"
+        fun write(vararg entries:String) = Files.writeString(cfg, (listOf("[Application]", mainClass) + entries).joinToString("\r\n", postfix="\r\n"))
+        try {
+            write("$prefix\\$name", "$prefix\\library-a.jar")
+            assertEquals(main, ComposeUpdateArchive.mainJar(root, "windows-x64"))
+            write("$prefix/$name", "$prefix/library-a.jar")
+            assertEquals(main, ComposeUpdateArchive.mainJar(root, "windows-x64"))
+            for (bad in listOf(
+                listOf("$prefix\\$name", "$prefix/$name"),
+                listOf("$prefix\\$name", "$prefix\\${name.uppercase()}"),
+                listOf("$prefix\\$name", "$prefix\\..\\$name"),
+                listOf("$prefix\\$name", "$prefix\\composeApp-desktop-${"b".repeat(32)}.jar"),
+                listOf("$prefix\\$name", "app.mainclass=other.Main"),
+                listOf("$prefix\\$name", "app.mainjar=unexpected.jar")
+            )) {
+                write(*bad.toTypedArray())
+                assertFailsWith<java.io.IOException> { ComposeUpdateArchive.mainJar(root, "windows-x64") }
+            }
+            val linux = Files.createDirectories(root.resolve("lib/app"))
+            Files.write(linux.resolve(name), byteArrayOf(1))
+            Files.writeString(linux.resolve(cfg.fileName), "$mainClass\n$prefix\\$name\n")
+            assertFailsWith<java.io.IOException> { ComposeUpdateArchive.mainJar(root, "linux-x64") }
+            Files.writeString(linux.resolve(cfg.fileName), "$mainClass\n$prefix/$name\n")
+            assertEquals(linux.resolve(name), ComposeUpdateArchive.mainJar(root, "linux-x64"))
+        } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
+    }
+
     @Test fun exactSignatureAndBothDigests() {
         val bytes = body()
         val release = ComposeUpdateTrust.verify(bytes, sign(bytes), version, "0.8.0", "0.8.0", key.public)

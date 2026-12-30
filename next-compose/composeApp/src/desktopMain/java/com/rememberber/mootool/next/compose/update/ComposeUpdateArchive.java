@@ -116,10 +116,29 @@ public final class ComposeUpdateArchive {
         if(!Files.isRegularFile(cfg,LinkOption.NOFOLLOW_LINKS)||Files.size(cfg)>1024*1024)throw new IOException("Missing bounded launcher config");
         List<String> lines=Files.readAllLines(cfg,StandardCharsets.UTF_8);
         if(lines.stream().filter(l->l.startsWith("app.mainclass=")).count()!=1||
-            !lines.contains("app.mainclass=com.rememberber.mootool.next.compose.MainKt"))throw new IOException("Wrong Compose launcher");
-        var jars=lines.stream().filter(l->l.matches("app[.]classpath=\\$APPDIR/composeApp-desktop-[0-9a-f]{24,64}[.]jar")).toList();
+            !lines.contains("app.mainclass=com.rememberber.mootool.next.compose.MainKt")||
+            lines.stream().anyMatch(l->l.startsWith("app.mainjar=")))throw new IOException("Wrong Compose launcher");
+        // OpenJDK writes app-directory-relative paths using the target filesystem separator.
+        // Resolve only the verified leaf, never an absolute/relative path from the launcher config.
+        String prefix="app.classpath=$APPDIR";
+        List<String> jars=new ArrayList<>();
+        Set<String> seen=new HashSet<>();
+        for(String line:lines){
+            if(!line.startsWith("app.classpath="))continue;
+            if(!line.startsWith(prefix)||line.length()<=prefix.length())throw new IOException("Noncanonical Compose classpath");
+            char separator=line.charAt(prefix.length());
+            if(separator!='/'&&!(platform.equals("windows-x64")&&separator=='\\'))throw new IOException("Noncanonical Compose classpath");
+            String leaf=line.substring(prefix.length()+1);
+            String folded=leaf.toLowerCase(Locale.ROOT);
+            if(!leaf.matches("[A-Za-z0-9_.+@() {}=\\[\\]$!%#&~-]+[.]jar")||!seen.add(folded))
+                throw new IOException("Noncanonical or duplicate Compose classpath");
+            if(folded.startsWith("composeapp-desktop-")){
+                if(!leaf.matches("composeApp-desktop-[0-9a-f]{24,64}[.]jar"))throw new IOException("Noncanonical Compose main JAR");
+                jars.add(leaf);
+            }
+        }
         if(jars.size()!=1)throw new IOException("Ambiguous Compose main JAR");
-        Path jar=directory.resolve(jars.getFirst().substring("app.classpath=$APPDIR/".length()));
+        Path jar=directory.resolve(jars.getFirst());
         if(!Files.isRegularFile(jar,LinkOption.NOFOLLOW_LINKS))throw new IOException("Missing exact Compose JAR");
         return jar;
     }

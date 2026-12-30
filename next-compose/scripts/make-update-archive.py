@@ -19,17 +19,44 @@ def digest(path):
         for chunk in iter(lambda:source.read(1024*1024),b""):hash.update(chunk)
     return hash.hexdigest()
 
+# OpenJDK CfgFile.java builds classpath entries with Path.resolve/toString.
+# On Windows that emits a backslash, whereas macOS/Linux emit a slash.
+MAIN_JAR = re.compile(r"composeApp-desktop-[a-f0-9]{24,64}[.]jar")
+JAR_LEAF = re.compile(r"[A-Za-z0-9_.+@() {}=\[\]$!%#&~-]+[.]jar")
+
+def resolve_main_jar(appdir, platform):
+    cfg=appdir/"MooTool Next Compose.cfg"
+    if cfg.is_symlink() or not cfg.is_file() or cfg.stat().st_size>1024*1024:
+        raise ValueError("Missing bounded launcher config")
+    lines=cfg.read_text(encoding="utf-8").splitlines()
+    if [l for l in lines if l.startswith("app.mainclass=")]!=["app.mainclass=com.rememberber.mootool.next.compose.MainKt"] or any(l.startswith("app.mainjar=") for l in lines):
+        raise ValueError("Wrong Compose launcher")
+    prefix="app.classpath=$APPDIR"
+    jars=[]
+    seen=set()
+    for line in lines:
+        if not line.startswith("app.classpath="):continue
+        separators=("/", "\\") if platform=="windows-x64" else ("/",)
+        if not line.startswith(prefix) or len(line)<=len(prefix) or line[len(prefix)] not in separators:
+            raise ValueError("Noncanonical Compose classpath")
+        leaf=line[len(prefix)+1:]
+        if not JAR_LEAF.fullmatch(leaf) or leaf.lower() in seen:
+            raise ValueError("Noncanonical or duplicate Compose classpath")
+        seen.add(leaf.lower())
+        if leaf.lower().startswith("composeapp-desktop-"):
+            if not MAIN_JAR.fullmatch(leaf):raise ValueError("Noncanonical Compose main JAR")
+            jars.append(leaf)
+    if len(jars)!=1:raise ValueError("Ambiguous main JAR")
+    jar=appdir/jars[0]
+    if jar.is_symlink() or not jar.is_file():raise ValueError("Missing exact Compose JAR")
+    return jar
+
 def main():
     p=argparse.ArgumentParser();p.add_argument("app",type=pathlib.Path);p.add_argument("platform",choices=PLATFORMS);p.add_argument("output",type=pathlib.Path);p.add_argument("--version",required=True);args=p.parse_args()
     app=args.app.resolve(strict=True)
     version=args.version
     appdir=app/("Contents/app" if args.platform.startswith("macos") else "app" if args.platform=="windows-x64" else "lib/app")
-    cfg=appdir/"MooTool Next Compose.cfg"
-    lines=cfg.read_text(encoding="utf-8").splitlines()
-    if lines.count("app.mainclass=com.rememberber.mootool.next.compose.MainKt")!=1:raise ValueError("Wrong Compose launcher")
-    jars=[l.removeprefix("app.classpath=$APPDIR/") for l in lines if re.fullmatch(r"app[.]classpath=\$APPDIR/composeApp-desktop-[a-f0-9]{24,64}[.]jar",l)]
-    if len(jars)!=1:raise ValueError("Ambiguous main JAR")
-    with zipfile.ZipFile(appdir/jars[0]) as jar:
+    with zipfile.ZipFile(resolve_main_jar(appdir,args.platform)) as jar:
         metadata=jar.read("next-compose-product.properties").decode("ascii")
     expected=f"productId=next-compose\nbundleId=com.rememberber.mootool.next.compose\nversion={version}\ndataSchema=1\ndatabaseMigration=2\n"
     if metadata!=expected:raise ValueError("Wrong compiled Compose version")
