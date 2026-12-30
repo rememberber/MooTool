@@ -191,3 +191,5 @@ OS/arch/DPI/语言/主题：
 - 真实设置选择、重新打开已保存配置、已分离的随手记保持同一文档与全选、实际右键菜单、JSON 语法颜色在深色/Modena 切换中正确复原、独立时钟窗口切换成功。实际截图人工查看了中文首页/设置/JSON 语法及日语紧凑首页（合成数据，无用户资料）。无 CSS 解析错误。
 - `./scripts/package.sh --type app-image --reuse-built`：独立 macOS ARM app-image、44 JAR / 41 Maven 组件，codesign deep/strict 验证成功。真实打包 launcher 默认主题烟测、SQLite 完整性、独立 profile 进程锁通过；另用预置 Modena 的临时 profile 启动同一未安装 app-image，观察到精确进程实际可见 1440×920 原生窗口、配置保持及 SQLite 完整性通过，随后停止测试进程。
 - 此为本机开发候选的验收（未升版本、未推送、未发布），未声称 Windows/Linux、Intel macOS 的当前主题实测；未检查物理鼠标/IME、系统屏幕录制。
+
+- 1.0.1 候选版沿用上述 Modena 实现，仅更新独立产品版本与三语发行说明。正式发行仍需该精确候选的受信 CI/本机 ARM 验收、签名与晋级，不能把 1.0.0 测试发行标记作为新版发行证据。
