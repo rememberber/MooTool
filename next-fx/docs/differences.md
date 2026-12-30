@@ -73,3 +73,11 @@
 - 原因：默认引擎是 Java Pattern，差异必须可见。
 - 验证：`RegexEngineTest.recordsJsStyleUnicodeBraceEscapeAsJavaSyntaxError`。
 - 后续：若提供 JS 引擎模式，单独标明，不混进默认 Java 结果。
+
+## FX-D009 JavaFX 内置 Modena 外观（独立可选）
+
+- 类型：用户指定的可选视觉外观。
+- 原行为：Precision Workspace 浅色、深色、跟随系统，所有场景加载 Precision 控件 CSS。
+- 本版行为：设置 → 外观 → JavaFX 默认（Modena）直接使用 OpenJFX 内置的 Modena user-agent stylesheet；不载入 Precision 控件背景、圆角、配色和字体族。只保留应用自身的布局、导航选中、图标、文档语义与 RichTextFX 可读性样式。主窗口、已分离工具和时间展示窗口即时切换且不重建工具会话。原有默认值仍是 Precision 跟随系统，保存的其他主题和强调色不被覆盖。Modena 模式下 Precision 强调色保留但不作用；界面字号仍可调。
+- 验证：`ModenaThemeTest` 对比无应用 CSS 的真实 JavaFX 标准 Button/TextField 的计算背景和皮肤、三语 26 工具桌面/紧凑布局、真实选择/分离/右键菜单/持久化、JSON 语法文字颜色；`TimeViewTest` 验证时钟实时切换；`SettingsStoreTest` 验证旧配置与所有主题值往返。该模式是 JavaFX 标准浅色（非随 macOS 深色自动变化），不是 macOS 系统控件主题。
+- 后续：当前仅本机 ARM 实际验收，其他平台及物理键盘/IME/屏幕录制未单独验收。

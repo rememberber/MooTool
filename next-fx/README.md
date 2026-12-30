@@ -65,3 +65,5 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 25)" # macOS example
 - 安装包自带匹配架构的 OpenJDK 运行时与 JavaFX；普通用户无需安装 Java。
 
 1.0.0 已按精确候选完成工程验收并正式发布；后续继续进行真实交互与平台体验优化。
+
+当前开发分支新增可选的 **JavaFX 默认（Modena）** 外观：设置 → 外观 → 主题。使用 JavaFX 自带的标准控件样式，即时切换并保存选择；默认仍为 Precision 跟随系统，已有强调色设置保留。此新增功能尚未随 1.0.0 稳定版发布。

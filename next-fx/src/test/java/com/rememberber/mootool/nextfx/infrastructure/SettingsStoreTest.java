@@ -62,4 +62,20 @@ class SettingsStoreTest {
         var foreign="{\"productId\":\"next-electron\"}";Files.writeString(paths.settingsFile(),foreign);
         org.assertj.core.api.Assertions.assertThatThrownBy(()->new SettingsStore(paths).load()).hasMessage("Foreign settings product");assertThat(Files.readString(paths.settingsFile())).isEqualTo(foreign);
     }
+    @Test
+    void modenaPersistsWithoutChangingDefaultLegacyThemesOrAccent()throws Exception{
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);
+        var paths=AppPaths.isolated(identity,temp);
+        var store=new SettingsStore(paths); store.load();
+        assertThat(store.current().theme()).isEqualTo(SettingsStore.ThemePreference.SYSTEM);
+        for(var theme:SettingsStore.ThemePreference.values()){
+            store.save(store.current().withTheme(theme).withAccent("purple"));
+            var loaded=new SettingsStore(paths);loaded.load();
+            assertThat(loaded.current().theme()).isEqualTo(theme);
+            assertThat(loaded.current().accent()).isEqualTo("purple");
+        }
+        Files.writeString(paths.settingsFile(),"{\"productId\":\"next-fx\",\"theme\":\"unknown\"}");
+        var fallback=new SettingsStore(paths);fallback.load();
+        assertThat(fallback.current().theme()).isEqualTo(SettingsStore.ThemePreference.SYSTEM);
+    }
 }

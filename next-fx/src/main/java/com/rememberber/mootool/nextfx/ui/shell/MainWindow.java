@@ -204,7 +204,9 @@ public final class MainWindow {
         String previousLanguage = services.settings().current().language();
         services.applySettings(next);
         applyTheme(stage.getScene());
+        services.windows().refreshTheme();
         sidebar.applyLayout(next, recent);
+        if (settingsOpen && workspace.getChildren().getFirst() instanceof SettingsView settingsView) settingsView.syncAppearance(next);
         refreshChrome();
         if (settingsOpen && !next.language().equals(previousLanguage)) {
             openSettings();
@@ -270,12 +272,12 @@ public final class MainWindow {
         Label brand=new Label("MooTool");brand.getStyleClass().add("precision-brand");Label edition=new Label("FX");edition.getStyleClass().add("mt-badge");
         crumb.setText(settingsOpen?t.t("app.nav.settings"):galleryOpen?t.t("app.dev.gallery"):t.t(ToolRegistry.require(active).titleKey()));crumb.getStyleClass().setAll("mt-muted");
         Button search=chromeButton("app.search.title",this::openPalette);search.setText(t.t("app.search.title")+"   "+searchShortcut());search.getStyleClass().add("precision-search-button");search.setId("precision-search");
-        Button theme=chromeButton(services.theme().dark()?"precision.light":"precision.dark",()->changeSettings(services.settings().current().withTheme(services.theme().dark()?SettingsStore.ThemePreference.LIGHT:SettingsStore.ThemePreference.DARK)));
+        Button theme=chromeButton(services.theme().modena()?"settings.theme.DARK":services.theme().dark()?"precision.light":"precision.dark",()->changeSettings(services.settings().current().withTheme(services.theme().dark()?SettingsStore.ThemePreference.LIGHT:SettingsStore.ThemePreference.DARK)));
         header.getChildren().setAll(new ToolGlyph(ToolId.MOOTOOL),brand,edition,crumb,spacer(),search,theme,chromeButton("app.nav.settings",this::openSettings));
         tabBar.setId("precision-tabs");tabBar.getStyleClass().setAll("precision-tabs");tabBar.setAlignment(Pos.CENTER_LEFT);tabBar.getChildren().clear();
         for(ToolId id:tabs){Button b=chromeButton(ToolRegistry.require(id).titleKey(),()->openTool(id));b.setId("precision-tab-"+id.id());b.setGraphic(new ToolGlyph(id));b.getStyleClass().add("precision-tab");if(!settingsOpen&&!galleryOpen&&id==active)b.getStyleClass().add("active");
             if(id!=ToolId.MOOTOOL&&id!=ToolId.JSON&&id!=ToolId.QUICK_NOTE){Button close=new Button("×");close.getStyleClass().add("precision-quiet");close.setAccessibleText(t.t("precision.closeTab")+" "+t.t(ToolRegistry.require(id).titleKey()));close.setOnAction(e->{tabs.remove(id);if(id==active)openTool(ToolId.MOOTOOL);else{refreshChrome();persistActiveTool();}});tabBar.getChildren().add(new HBox(0,b,close));}else tabBar.getChildren().add(b);}
-        statusBar.getStyleClass().setAll("precision-status");statusBar.setAlignment(Pos.CENTER_LEFT);Label local=new Label(t.t("precision.local"));local.getStyleClass().add("precision-local");statusBar.getChildren().setAll(local,spacer(),new Label(services.identity().version()),new Label("PRECISION WORKSPACE"));
+        statusBar.getStyleClass().setAll("precision-status");statusBar.setAlignment(Pos.CENTER_LEFT);Label local=new Label(t.t("precision.local"));local.getStyleClass().add("precision-local");statusBar.getChildren().setAll(local,spacer(),new Label(services.identity().version()),new Label(services.theme().modena()?"JavaFX · Modena":"PRECISION WORKSPACE"));
     }
 
     private boolean restoreMaximized;

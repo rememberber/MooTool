@@ -20,7 +20,8 @@ public final class SettingsStore {
     public enum ThemePreference {
         LIGHT,
         DARK,
-        SYSTEM
+        SYSTEM,
+        MODENA
     }
 
     public record Settings(
@@ -193,6 +194,7 @@ public final class SettingsStore {
         return switch (value.toLowerCase(Locale.ROOT)) {
             case "light" -> ThemePreference.LIGHT;
             case "dark" -> ThemePreference.DARK;
+            case "modena" -> ThemePreference.MODENA;
             default -> ThemePreference.SYSTEM;
         };
     }

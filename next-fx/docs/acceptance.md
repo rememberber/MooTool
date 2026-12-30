@@ -183,3 +183,11 @@ OS/arch/DPI/语言/主题：
 - P6 2026-12-30 17:24 engineering gate COMPLETE: exact `024f4304fe80ec6fb0c100d7ad76c608327b0e05` [CI52716038518](https://github.com/rememberber/MooTool/actions/runs/52716038518) four actual hosted platforms succeeded. Each 96 suites/212 records, Windows 212 passed; others 211 actual passed/1 deliberate Windows-only skip; no failures/errors. Actual SHA markers, 44 JARs/41 coordinates identical to P5 audited hashes, Windows only inventory CRLF. Mac dual arches/Linux actual packaged P5 workers and P6 WAL recovery probe passed. [Evidence](precision-workspace/evidence/p6/README.md). P7 begins; remaining platform/manual/release gates not claimed.
 
 - P7 2026-12-30 18:04 local candidate: [actual evidence](precision-workspace/evidence/p7/README.md), 224 records/223 actual passes + one Windows-only skip, zero failures/errors; actual ARM signed fixture success/rollback, SQLite data unchanged, release-independent trust and DMG/ZIP. Hosted four-platform native verification, independent production signing and release are pending.
+
+### JavaFX 默认主题（Modena）本机开发验收
+
+- OpenJDK 25.0.4.1 / OpenJFX 26.0.2，Apple Silicon ARM64。独立可选主题，默认 Precision 跟随系统不变；旧 light/dark/system 配置和强调色无迁移丢失。新增 native Modena 仅加载应用布局/文档语义 CSS，标准控件仍由真实 JavaFX Modena 皮肤渲染。
+- `./mvnw clean verify`：173 records，172 通过、1 Windows-only 条件跳过、0 失败/错误；`./mvnw -Pui-tests test`：57/57 真实 JavaFX GUI 通过；累计 230 records / 229 pass / 1 skip。新增 156 个页面几何场景（26 工具 × 三语 × 1440/860 宽度），原 Precision 明暗主题原有回归全通过；实际 Modena 按钮和输入框与无应用 CSS 的 JavaFX 控件计算背景/皮肤一致。
+- 真实设置选择、重新打开已保存配置、已分离的随手记保持同一文档与全选、实际右键菜单、JSON 语法颜色在深色/Modena 切换中正确复原、独立时钟窗口切换成功。实际截图人工查看了中文首页/设置/JSON 语法及日语紧凑首页（合成数据，无用户资料）。无 CSS 解析错误。
+- `./scripts/package.sh --type app-image --reuse-built`：独立 macOS ARM app-image、44 JAR / 41 Maven 组件，codesign deep/strict 验证成功。真实打包 launcher 默认主题烟测、SQLite 完整性、独立 profile 进程锁通过；另用预置 Modena 的临时 profile 启动同一未安装 app-image，观察到精确进程实际可见 1440×920 原生窗口、配置保持及 SQLite 完整性通过，随后停止测试进程。
+- 此为本机开发候选的验收（未升版本、未推送、未发布），未声称 Windows/Linux、Intel macOS 的当前主题实测；未检查物理鼠标/IME、系统屏幕录制。
