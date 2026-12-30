@@ -22,8 +22,8 @@ P0 18:23：精确源码 d8389814 的 [四平台 CI](https://github.com/rememberb
 | P3 local text/numeric tools | In progress | 2026-12-30 interim: F13/F15/F16/F18/F21 real core and native UI, 97 unit + 20 GUI zero failures, ARM app-image and packaged regex worker verified. F06/F12/F14/F22 and final gates remain. |
 | P4 二进制/媒体 | 未开始 | Protobuf/Crypto/QR/图片/PDF实产物 |
 | P5 网络/系统 | 未开始 | 网络服务、权限、多屏、托盘/防休眠 |
-| P6 复杂工作区 | 未开始 | 随手记/Git/附件/运行/全设置与风格 |
-| P7 分发与共存 | 未开始 | 三平台包、恢复/更新/共存、性能、许可 |
+| P6 复杂工作区 | 通过（新工程门禁） | 4 平台 212 records、实包 WAL 备份／独立恢复；物理操作与正式分发仍待 P7 |
+| P7 分发与共存 | 开发中 | 四平台候选、独立更新信任及回滚、实际共存与性能、许可 |
 
 ## 2. 逐项汇总
 
@@ -179,3 +179,5 @@ OS/arch/DPI/语言/主题：
 - P5 2026-12-30 local engineering candidate: QR, board, media, PDF, hardware and explicit screen picker are real registered JavaFX tools; all 26 entries have concrete views. Real synthetic tests cover QR Unicode generation/recognition and explicit history, board style persistence/presentation wake tokens, image import/compression/true SVG/partial batch/no-overwrite/selected-file change, PDF ordered split and target compression preserving selectable text/vector content, actual main-layout geometry and OSHI with masked sensitive fields, synthetic screen color/crop/confirmation. See [P5 evidence](precision-workspace/evidence/p5/README.md). Hosted exact CI and physical platform/manual/release gates remain pending.
 
 - P5 2026-12-30 14:26 engineering gate COMPLETE: exact `a569890baa240f3c74ac037a82ac47492eaca24c` [CI52691727972](https://github.com/rememberber/MooTool/actions/runs/52691727972) three hosted actual success, macOS ARM capacity cancellation before steps, applied standing exact clean local ARM fallback (not hosted pass). Across 4 platforms 86 suites/195 records each, Windows195 passed, other platforms194 passed/1 deliberate Windows-only skip; no failures/errors, verified 44 JARs/41 coordinates and actual package media/OSHI worker probes on Mac/Linux. [Evidence](precision-workspace/evidence/p5/README.md) includes physical limits and exact hashes. P6 next, no release.
+
+- P6 2026-12-30 17:24 engineering gate COMPLETE: exact `024f4304fe80ec6fb0c100d7ad76c608327b0e05` [CI52716038518](https://github.com/rememberber/MooTool/actions/runs/52716038518) four actual hosted platforms succeeded. Each 96 suites/212 records, Windows 212 passed; others 211 actual passed/1 deliberate Windows-only skip; no failures/errors. Actual SHA markers, 44 JARs/41 coordinates identical to P5 audited hashes, Windows only inventory CRLF. Mac dual arches/Linux actual packaged P5 workers and P6 WAL recovery probe passed. [Evidence](precision-workspace/evidence/p6/README.md). P7 begins; remaining platform/manual/release gates not claimed.
