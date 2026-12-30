@@ -75,7 +75,7 @@ public final class WindowsEnvRegistry {
   byte[] script;try(var in=WindowsEnvRegistry.class.getResourceAsStream("/helpers/env-registry.ps1")){if(in==null)throw new IllegalArgumentException("unsupported");script=in.readAllBytes();}
   String command=Base64.getEncoder().encodeToString(new String(script,StandardCharsets.UTF_8).getBytes(StandardCharsets.UTF_16LE));
   byte[] input=json(request);if(input.length>1024*1024)throw new IllegalArgumentException("size");
-  var result=BoundedProcess.run(List.of(ps.toString(),"-NoProfile","-NonInteractive","-EncodedCommand",command),null,input,Duration.ofSeconds(10),1024*1024,()->Thread.currentThread().isInterrupted());
+  var result=BoundedProcess.runProtocol(List.of(ps.toString(),"-NoProfile","-NonInteractive","-EncodedCommand",command),null,input,Duration.ofSeconds(10),1024*1024,()->Thread.currentThread().isInterrupted());
   if(result.exitCode()!=0||result.truncated())throw new IllegalArgumentException("registry");
   JsonNode response=JSON.readTree(result.output());if(response==null||!response.isObject())throw new IllegalArgumentException("registry");
   if(!response.path("ok").asBoolean(false)){String error=response.path("error").asText("registry");throw new IllegalArgumentException(Set.of("invalid","changed","size","unsupported","unavailable","one-change","verify","exists","denied").contains(error)?error:"registry");}

@@ -44,10 +44,10 @@ public final class CodeEngine {
    EnvProfileEngine.createPrivate(file,source);
    List<String> argv=new ArrayList<>();argv.add(real.toString());
    switch(request.language()){
-    case JAVA->{argv.add("-Xmx256m");argv.add("-Dfile.encoding=UTF-8");}
+    case JAVA->{argv.add("-Xmx256m");argv.addAll(List.of("-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8","-Dstderr.encoding=UTF-8"));}
     case PYTHON->{argv.add("-I");argv.add("-B");}
     case NODE->argv.add("--max-old-space-size=256");
-    case GROOVY->{if(request.bundledGroovy()){argv.add("-Xmx256m");argv.add("-Dfile.encoding=UTF-8");argv.add("-cp");argv.add(groovyJar().toString());argv.add("groovy.ui.GroovyMain");}}
+    case GROOVY->{if(request.bundledGroovy()){argv.add("-Xmx256m");argv.addAll(List.of("-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8","-Dstderr.encoding=UTF-8"));argv.add("-cp");argv.add(groovyJar().toString());argv.add("groovy.ui.GroovyMain");}}
    }
    argv.add(file.toString());argv.addAll(arguments);
    var r=BoundedProcess.run(argv,cwd==null?directory:cwd,stdin,Duration.ofSeconds(request.seconds()),MAX_OUTPUT,cancelled,env,output);
@@ -63,7 +63,7 @@ public final class CodeEngine {
  public static List<String> arguments(List<String> args){if(args==null||args.size()>64)throw new IllegalArgumentException("arguments");long sum=0;for(String arg:args){if(arg==null||arg.length()>8192||arg.indexOf(0)>=0||!StandardCharsets.UTF_8.newEncoder().canEncode(arg))throw new IllegalArgumentException("arguments");sum+=arg.getBytes(StandardCharsets.UTF_8).length;}if(sum>32768)throw new IllegalArgumentException("arguments");return List.copyOf(args);}
  public static String version(Language language,Path executable,boolean bundledGroovy,BooleanSupplier cancelled)throws IOException{
   if(executable==null||!executable.isAbsolute()||!Files.isExecutable(executable)||!Files.isRegularFile(executable))throw new IllegalArgumentException("runtime");String n=executable.getFileName().toString().toLowerCase(Locale.ROOT);if(n.endsWith(".bat")||n.endsWith(".cmd")||n.endsWith(".ps1"))throw new IllegalArgumentException("runtime");
-  List<String> argv=new ArrayList<>();argv.add(executable.toRealPath().toString());if(language==Language.GROOVY&&bundledGroovy)argv.addAll(List.of("-Xmx128m","-cp",groovyJar().toString(),"groovy.ui.GroovyMain"));
+  List<String> argv=new ArrayList<>();argv.add(executable.toRealPath().toString());if(language==Language.GROOVY&&bundledGroovy)argv.addAll(List.of("-Xmx128m","-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8","-Dstderr.encoding=UTF-8","-cp",groovyJar().toString(),"groovy.ui.GroovyMain"));
   argv.add("--version");var r=BoundedProcess.run(argv,null,new byte[0],Duration.ofSeconds(5),16384,cancelled);if(r.exitCode()!=0)throw new IllegalArgumentException("runtime");return new String(r.output(),StandardCharsets.UTF_8).strip();
  }
  private static byte[] bytes(String text,int max){if(text==null||text.length()>max||!StandardCharsets.UTF_8.newEncoder().canEncode(text))throw new IllegalArgumentException("size");byte[] b=text.getBytes(StandardCharsets.UTF_8);if(b.length>max)throw new IllegalArgumentException("size");return b;}

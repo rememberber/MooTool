@@ -10,8 +10,8 @@ class CodeEngineTest {
  @TempDir Path root;
  private static Path java(){return Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").toLowerCase().contains("win")?"java.exe":"java");}
  @Test void actualJavaProgramWithStdinAndLocalProfile()throws Exception{
-  var req=new CodeEngine.Request(CodeEngine.Language.JAVA,java(),"class Main { public static void main(String[] a) throws Exception { System.out.print(System.getenv(\"MT_SYNTHETIC\")+\"|\"+new String(System.in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)); }}","stdin",15,Map.of("MT_SYNTHETIC","fixture"));
-  var r=CodeEngine.run(req,root,()->false);assertThat(r.exitCode()).isZero();assertThat(r.output()).isEqualTo("fixture|stdin");try(var list=Files.list(root)){assertThat(list.count()).isZero();}
+  var req=new CodeEngine.Request(CodeEngine.Language.JAVA,java(),"class Main { public static void main(String[] a) throws Exception { System.out.print(System.getenv(\"MT_SYNTHETIC\")+\"|\"+new String(System.in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8)); }}","stdin 中文",15,Map.of("MT_SYNTHETIC","fixture"));
+  var r=CodeEngine.run(req,root,()->false);assertThat(r.exitCode()).isZero();assertThat(r.output()).isEqualTo("fixture|stdin 中文");try(var list=Files.list(root)){assertThat(list.count()).isZero();}
  }
  @Test void bundledGroovyJavaRuntimeArgsDirectoryAndStreaming()throws Exception{
   Path cwd=Files.createDirectory(root.resolve("synthetic working directory"));

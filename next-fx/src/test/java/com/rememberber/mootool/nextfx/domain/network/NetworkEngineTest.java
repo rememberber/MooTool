@@ -21,7 +21,7 @@ class NetworkEngineTest {
    var r=NetworkEngine.execute(NetworkEngine.Kind.DNS,"localhost",()->false);
    assertThat(r.exitCode()).isZero();assertThat(r.text()).containsAnyOf("127.0.0.1","0:0:0:0:0:0:0:1","::1");
  }
- public static class Fixture{public static void main(String[] args)throws Exception{if(args[0].equals("slow"))Thread.sleep(60_000);else if(args[0].equals("child")){Process child=new ProcessBuilder(cmd("slow")).start();System.out.println(child.pid());System.out.flush();Thread.sleep(400);}else System.out.print("x".repeat(200_000));}}
+ public static class Fixture{public static void main(String[] args)throws Exception{if(args[0].equals("slow"))Thread.sleep(60_000);else if(args[0].equals("child")){Process child=new ProcessBuilder(cmd("slow")).start();System.out.println(child.pid());System.out.flush();Thread.sleep(400);}else if(args[0].equals("protocol")){System.err.print("#< CLIXML"+ "x".repeat(200_000));System.out.print("{\"ok\":true}");}else System.out.print("x".repeat(200_000));}}
  private static List<String> cmd(String flag){String exe=System.getProperty("os.name").toLowerCase().contains("win")?"java.exe":"java";return List.of(Path.of(System.getProperty("java.home"),"bin",exe).toString(),"-Xmx48m","-cp",System.getProperty("java.class.path"),Fixture.class.getName(),flag);}
  @Test void observedChildIsTerminatedEvenAfterParentExits()throws Exception{
   var r=BoundedProcess.run(cmd("child"),null,new byte[0],Duration.ofSeconds(5),4096,()->false);
@@ -30,6 +30,11 @@ class NetworkEngineTest {
   try{if(descendant.isPresent()&&descendant.get().isAlive())descendant.get().onExit().get(5,java.util.concurrent.TimeUnit.SECONDS);}
   finally{descendant.filter(ProcessHandle::isAlive).ifPresent(ProcessHandle::destroyForcibly);}
   assertThat(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)).isFalse();
+ }
+ @Test void machineProtocolStdoutIsNotContaminatedByDiagnosticStream()throws Exception{
+   var r=BoundedProcess.runProtocol(cmd("protocol"),null,new byte[0],Duration.ofSeconds(5),4096,()->false);
+   assertThat(r.exitCode()).isZero();assertThat(r.truncated()).isFalse();
+   assertThat(new String(r.output(),java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
  }
  @Test void boundedChildActuallyTruncatesTimesOutAndCancels()throws Exception{
    var r=BoundedProcess.run(cmd("large"),null,new byte[0],Duration.ofSeconds(3),4096,()->false);assertThat(r.truncated()).isTrue();assertThat(r.output()).hasSize(4096);

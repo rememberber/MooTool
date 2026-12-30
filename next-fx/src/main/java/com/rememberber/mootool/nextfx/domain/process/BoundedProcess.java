@@ -22,10 +22,19 @@ public final class BoundedProcess {
         return run(argv,cwd,stdin,timeout,maxBytes,cancelled,environment,chunk->{});
     }
     public static Result run(List<String> argv,Path cwd,byte[] stdin,Duration timeout,int maxBytes,BooleanSupplier cancelled,Map<String,String> environment,Consumer<byte[]> output)throws IOException {
+        return execute(argv,cwd,stdin,timeout,maxBytes,cancelled,environment,output,true);
+    }
+    /** Machine-readable stdout only. Fixed trusted helper diagnostics are discarded, never parsed or persisted. */
+    public static Result runProtocol(List<String> argv,Path cwd,byte[] stdin,Duration timeout,int maxBytes,BooleanSupplier cancelled)throws IOException {
+        return execute(argv,cwd,stdin,timeout,maxBytes,cancelled,Map.of(),chunk->{},false);
+    }
+    private static Result execute(List<String> argv,Path cwd,byte[] stdin,Duration timeout,int maxBytes,BooleanSupplier cancelled,Map<String,String> environment,Consumer<byte[]> output,boolean mergeErrors)throws IOException {
         if(argv==null||argv.isEmpty()||!Path.of(argv.getFirst()).isAbsolute()||stdin.length>1024*1024||maxBytes<1||maxBytes>2*1024*1024||timeout.isNegative()||timeout.isZero()||timeout.compareTo(Duration.ofMinutes(2))>0)throw new IllegalArgumentException("invalid");
         if(cancelled.getAsBoolean())throw new IllegalArgumentException("cancelled");
         long start=System.nanoTime(),deadline=start+timeout.toNanos();
-        var builder=new ProcessBuilder(List.copyOf(argv)).redirectErrorStream(true);if(cwd!=null)builder.directory(cwd.toFile());
+        var builder=new ProcessBuilder(List.copyOf(argv)).redirectErrorStream(mergeErrors);
+        if(!mergeErrors)builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        if(cwd!=null)builder.directory(cwd.toFile());
         builder.environment().putAll(environment);
         Process child=builder.start();
         Set<ProcessHandle> observed=ConcurrentHashMap.newKeySet();
