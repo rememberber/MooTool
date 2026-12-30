@@ -18,7 +18,7 @@
 | **Next CPUI** | 独立した Rust / CPUI ネイティブツール。WebView なしのコンパクトな作業空間。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-cpui-v1.0.0) | [ガイド](next-cpui/README.md) |
 | **Next Flutter** | Flutter / Dart デスクトップ版、26 のローカルツール、常駐 JSON・クイックノート。 | [ダウンロード 0.6.0](https://github.com/rememberber/MooTool/releases/tag/next-flutter-v0.6.0) | [ガイド](next-flutter/README.md) |
 | **Next macOS Native** | SwiftUI / AppKit ネイティブ版、macOS Apple Silicon / Intel。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-macos-native-v1.0.0) | [ガイド](next-macos-native/README.md) |
-| **Next FX** | OpenJDK / JavaFX の独立ワークスペース、26 のローカルツールと署名付き更新。 | [ダウンロード 1.0.0](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.0) | [ガイド](next-fx/README.md) |
+| **Next FX** | OpenJDK / JavaFX の独立ワークスペース、26 のローカルツールと署名付き更新。 | [ダウンロード 1.0.1](https://github.com/rememberber/MooTool/releases/tag/next-fx-v1.0.1) | [ガイド](next-fx/README.md) |
 
 Electron 1.6.1 / Classic 2.0.2 / Tauri 1.2.0 の Apple Silicon DMG のサイズは **Electron 約 128 MiB、Classic 約 122 MiB、Tauri 約 19 MiB** です。圧縮インストーラーのサイズであり、インストール後の容量やメモリ使用量ではありません。Windows/Linux はパッケージ形式が異なります。推奨主力版は Electron、より小さいインストーラーを望む場合は Tauri が選べます。
 
