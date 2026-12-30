@@ -1,0 +1,2 @@
+Actual native signed fixture success PASS: candidate version 1.0.1, retained profile draft, SQLite integrity
+Actual native signed fixture rollback PASS: candidate version 1.0.0, retained profile draft, SQLite integrity

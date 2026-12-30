@@ -1,3 +1,3 @@
-productVersion=0.1.0-SNAPSHOT
-jpackageAppVersion=1.0.0
-reason=JDK 25 jpackage on macOS rejects app-version whose first integer is 0.
+productVersion=next-fx/pom.xml (compiled version.properties)
+jpackageAppVersion=major.minor.patch stripped of -SNAPSHOT; 0.x.y snapshot app-images map to 1.x.y
+reason=JDK 25 macOS jpackage rejects first integer 0. Snapshot app-images are development candidates, not public installers or update-channel releases.

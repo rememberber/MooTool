@@ -1,0 +1,14 @@
+{
+  "commit": "b724f0a41f897b0aea4c763554436a05b0e1161e",
+  "run": 52745053288,
+  "platform": "windows-latest",
+  "suites": 102,
+  "tests": 224,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "runtimeJars": 44,
+  "components": 41,
+  "inventorySha256": "deb3c59efbb8c1e4890b6f318891f0b81680797520c8702da7a16c9c277a6f99",
+  "inventoryMatchesP5": true
+}

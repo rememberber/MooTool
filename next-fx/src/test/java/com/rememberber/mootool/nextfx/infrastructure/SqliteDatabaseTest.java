@@ -74,6 +74,46 @@ class SqliteDatabaseTest {
     }
 
     @Test
+    void locksSameProfileAndDrainsAcceptedWritesOnClose() throws Exception {
+        var identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
+        var paths = AppPaths.isolated(identity, temp.resolve("locking"));
+        var first = new SqliteDatabase(paths);
+        first.open();
+        try (var second = new SqliteDatabase(paths)) {
+            assertThatThrownBy(second::open).isInstanceOf(SqliteDatabase.ProfileAlreadyInUse.class).hasMessageContaining("already in use");
+        }
+        var written = first.write(connection -> {
+            try (var st = connection.createStatement()) {
+                st.execute("INSERT INTO window_state(id,payload,updated_at) VALUES ('test','queued','now')");
+            }
+            return "ok";
+        });
+        first.close();
+        assertThat(written.get()).isEqualTo("ok");
+        try (var reopened = new SqliteDatabase(paths)) {
+            reopened.open();
+            assertThat(reopened.windowState().load("test")).isEqualTo("queued");
+        }
+    }
+
+    @Test
+    void refusesForeignProfileAndFutureSchemaWithoutChangingMarker() throws Exception {
+        var identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
+        var paths = AppPaths.isolated(identity, temp.resolve("guard"));
+        Files.createDirectories(paths.dataRoot());
+        for (String marker : java.util.List.of(
+                "{\"productId\":\"next-fx\",\"schema\":4,\"profile\":\"release\"}",
+                "{\"productId\":\"next-fx\",\"schema\":999,\"profile\":\"dev\"}")) {
+            Files.writeString(paths.productMarker(), marker);
+            try (var database = new SqliteDatabase(paths)) {
+                assertThatThrownBy(database::open).isInstanceOf(IllegalStateException.class);
+            }
+            assertThat(Files.readString(paths.productMarker())).isEqualTo(marker);
+            assertThat(paths.databaseFile()).doesNotExist();
+        }
+    }
+
+    @Test
     void migratesHistoryExtraDataFromSchema2() throws Exception {
         ProductIdentity identity = ProductIdentity.load(ProductIdentity.Profile.DEV);
         AppPaths paths = AppPaths.isolated(identity, temp.resolve("schema2"));
@@ -99,4 +139,33 @@ class SqliteDatabaseTest {
             assertThat(database.history().latest("encode", 1).getFirst().extra()).contains("url");
         }
     }
+    @Test void matchingDraftIdsUseExactLiteralDirectoryAndUnicode()throws Exception{
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp.resolve("draft-prefix"));
+        try(var db=new SqliteDatabase(paths)){
+            db.open();
+            db.drafts().save("quickNote:folder%🙂","a");
+            db.drafts().save("quickNote:folder%🙂/a.md","b");
+            db.drafts().save("quickNote:folderX🙂/a.md","c");
+            db.drafts().save("quickNote:folder%🙂more/a.md","d");
+            assertThat(db.drafts().matchingIds("quickNote:folder%🙂")).containsExactlyInAnyOrder("quickNote:folder%🙂","quickNote:folder%🙂/a.md");
+        }
+    }
+    @Test void vaultTreePreferencesPersistIndependently() {
+        var id=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(id,temp);
+        try(var db=new SqliteDatabase(paths)){db.open();var note=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"quickNote.library");note.sort=JsonVaultStore.Sort.CREATED;note.collapsed.add("folder");note.hideIgnored=true;note.save();
+            var json=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"json.library");json.sort=JsonVaultStore.Sort.MODIFIED;json.save();
+        }
+        try(var db=new SqliteDatabase(paths)){db.open();var note=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"quickNote.library");assertThat(note.sort).isEqualTo(JsonVaultStore.Sort.CREATED);assertThat(note.collapsed).containsExactly("folder");assertThat(note.hideIgnored).isTrue();
+            var json=new com.rememberber.mootool.nextfx.features.vault.VaultTreePreferences(db.drafts(),"json.library");assertThat(json.sort).isEqualTo(JsonVaultStore.Sort.MODIFIED);assertThat(json.collapsed).isEmpty();assertThat(json.hideIgnored).isFalse();}
+    }
+
+    @Test void namedTemplateUpdateIsAtomicAndKindScoped() throws Exception {
+        var identity=ProductIdentity.load(ProductIdentity.Profile.DEV);var paths=AppPaths.isolated(identity,temp.resolve("template-update"));
+        try(var db=new SqliteDatabase(paths)){db.open();db.favorites().save("http-template","fixture","old");db.favorites().save("regex","other","untouched");
+            long id=db.favorites().list("http-template").getFirst().id(),other=db.favorites().list("regex").getFirst().id();
+            assertThat(db.favorites().update(other,"http-template","wrong","bad")).isFalse();assertThat(db.favorites().update(id,"http-template","fixture","new")).isTrue();
+            assertThat(db.favorites().list("http-template")).hasSize(1);assertThat(db.favorites().list("http-template").getFirst().value()).isEqualTo("new");assertThat(db.favorites().list("regex").getFirst().value()).isEqualTo("untouched");
+        }
+    }
+
 }

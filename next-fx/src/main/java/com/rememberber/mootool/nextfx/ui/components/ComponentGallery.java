@@ -36,7 +36,7 @@ public final class ComponentGallery extends VBox {
         combo.getSelectionModel().selectFirst();
         ProgressBar bar = new ProgressBar(0.42);
 
-        RichTextEditorHost editor = new RichTextEditorHost();
+        RichTextEditorHost editor = new RichTextEditorHost(translator);
         editor.openDocument(new DocumentSession("gallery", "{\n  \"sample\": true\n}\n", true));
         javafx.scene.layout.Region editorView = (javafx.scene.layout.Region) editor.view();
         editorView.setPrefHeight(220);
