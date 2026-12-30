@@ -1,0 +1,2 @@
+CoreGraphics permission symbols resolved (not invoked)
+Packaged PDF split/order and compression 1621811 -> 44508 bytes (7 rounds); vector SVG; QR Unicode; OSHI masked memory; private staging cleanup PASS
