@@ -37,6 +37,10 @@ public final class SettingsView extends BorderPane {
     private final Consumer<SettingsStore.Settings> onChange;
     private final ListView<SettingsCategory> categories = new ListView<>();
     private final VBox content = new VBox(16);
+    private ComboBox<SettingsStore.ThemePreference> themeControl;
+    private ComboBox<String> accentControl;
+    private Label themeHint;
+    private boolean synchronizingAppearance;
 
     public SettingsView(
             SettingsStore store,
@@ -103,6 +107,7 @@ public final class SettingsView extends BorderPane {
     }
 
     private void show(SettingsCategory category) {
+        themeControl=null;accentControl=null;themeHint=null;
         content.getChildren().clear();
         Label heading = new Label(translator.t(category.titleKey()));
         heading.getStyleClass().add("mt-section-title");
@@ -157,12 +162,20 @@ public final class SettingsView extends BorderPane {
         };
     }
     private Node appearance(SettingsStore.Settings current) {
-        ComboBox<String> theme = new ComboBox<>();
-        theme.getItems().addAll("light", "dark", "system");
-        theme.getSelectionModel().select(current.theme().name().toLowerCase());
-        theme.setOnAction(event -> onChange.accept(store.current().withTheme(parseTheme(theme.getValue()))));
+        ComboBox<SettingsStore.ThemePreference> theme = new ComboBox<>();
+        theme.setId("settings-theme");
+        theme.getItems().addAll(SettingsStore.ThemePreference.values());
+        theme.setConverter(enumConverter("settings.theme."));
+        theme.getSelectionModel().select(current.theme());
+        themeControl=theme;
+        theme.setOnAction(event -> {
+            if (!synchronizingAppearance && theme.getValue()!=null && theme.getValue()!=store.current().theme())
+                onChange.accept(store.current().withTheme(theme.getValue()));
+        });
         ComboBox<String> accent = new ComboBox<>();
+        accent.setId("settings-accent");
         accent.getItems().addAll("yellow", "coral", "blue", "green", "red", "purple");
+        accentControl=accent;
         accent.getSelectionModel().select(current.accent());
         accent.setOnAction(event -> onChange.accept(store.current().withAccent(accent.getValue())));
         Spinner<Integer> font = new Spinner<>(12, 18, current.fontSize());
@@ -179,7 +192,10 @@ public final class SettingsView extends BorderPane {
         form.add(accent, 1, 1);
         form.add(new Label(translator.t("settings.fontSize")), 0, 2);
         form.add(font, 1, 2);
-        Label style = muted(translator.t("settings.pending.style"));
+        Label style = muted("");
+        style.setId("settings-theme-hint");
+        themeHint=style;
+        syncAppearance(current);
         VBox card=new VBox(12,form,style);card.getStyleClass().add("precision-settings-card");return card;
     }
 
@@ -299,11 +315,15 @@ public final class SettingsView extends BorderPane {
         return label;
     }
 
-    private static SettingsStore.ThemePreference parseTheme(String value) {
-        return switch (value) {
-            case "light" -> SettingsStore.ThemePreference.LIGHT;
-            case "dark" -> SettingsStore.ThemePreference.DARK;
-            default -> SettingsStore.ThemePreference.SYSTEM;
-        };
+    /** Also synchronize when the header switches the theme while settings is open. */
+    void syncAppearance(SettingsStore.Settings current) {
+        if (themeControl==null || accentControl==null || themeHint==null) return;
+        synchronizingAppearance=true;
+        try {
+            themeControl.setValue(current.theme());
+            boolean modena=current.theme()==SettingsStore.ThemePreference.MODENA;
+            accentControl.setDisable(modena);
+            themeHint.setText(translator.t(modena?"settings.theme.modenaHint":"settings.theme.precisionHint"));
+        } finally { synchronizingAppearance=false; }
     }
 }

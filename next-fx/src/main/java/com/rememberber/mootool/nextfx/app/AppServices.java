@@ -93,6 +93,7 @@ public final class AppServices implements AutoCloseable {
         settings.save(next);
         translator.setLanguage(next.language());
         theme = resolveTheme(next);
+        ToolSession time=sessions.get(ToolId.TIME_CONVERT);if(time!=null&&time.loaded()&&time.view() instanceof com.rememberber.mootool.nextfx.features.time.TimeView view)view.applyClockTheme(theme);
         ToolSession json=sessions.get(ToolId.JSON);if(json!=null&&json.loaded()&&json.view() instanceof JsonView view)view.applyEditorSettings(next.fontSize(),next.wrapEditors(),wrapChanged);
         ToolSession note=sessions.get(ToolId.QUICK_NOTE);if(note!=null&&note.loaded()&&note.view() instanceof QuickNoteView view)view.applyEditorSettings(next.fontSize(),next.wrapEditors(),wrapChanged);
     }
@@ -127,7 +128,7 @@ public final class AppServices implements AutoCloseable {
             case CRYPTO -> new com.rememberber.mootool.nextfx.features.crypto.CryptoView(translator,executors,settings.toolDefaults().extended().randomLength());
             case ENCODE -> new EncodeView(translator, executors, database);
             case CRON -> new com.rememberber.mootool.nextfx.features.cron.CronView(translator,executors,database);
-            case TIME_CONVERT -> new com.rememberber.mootool.nextfx.features.time.TimeView(translator,database);
+            case TIME_CONVERT -> new com.rememberber.mootool.nextfx.features.time.TimeView(translator,database).withTheme(() -> theme);
             case COLOR_BOARD -> new com.rememberber.mootool.nextfx.features.color.ColorView(translator,database,executors);
             case IMAGE -> new com.rememberber.mootool.nextfx.features.image.ImageAssistantView(translator,executors,paths,settings.toolDefaults()).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory()).withOperationHistory(operationHistory());
             case PDF -> new com.rememberber.mootool.nextfx.features.pdf.PdfView(translator,executors,paths,settings.toolDefaults()).withExportDirectory(()->settings.toolDefaults().presentation().exportDirectory()).withOperationHistory(operationHistory());
@@ -148,6 +149,7 @@ public final class AppServices implements AutoCloseable {
         ThemeSnapshot.Appearance appearance = switch (current.theme()) {
             case LIGHT -> ThemeSnapshot.Appearance.LIGHT;
             case DARK -> ThemeSnapshot.Appearance.DARK;
+            case MODENA -> ThemeSnapshot.Appearance.MODENA;
             case SYSTEM -> detectSystemDark() ? ThemeSnapshot.Appearance.DARK : ThemeSnapshot.Appearance.LIGHT;
         };
         return new ThemeSnapshot(appearance, current.accent(), current.fontSize());

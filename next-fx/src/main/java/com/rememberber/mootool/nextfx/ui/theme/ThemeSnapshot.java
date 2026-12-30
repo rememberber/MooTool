@@ -1,5 +1,6 @@
 package com.rememberber.mootool.nextfx.ui.theme;
 
+import javafx.application.Application;
 import javafx.scene.Scene;
 
 import java.util.List;
@@ -10,7 +11,8 @@ public final class ThemeSnapshot {
 
     public enum Appearance {
         LIGHT,
-        DARK
+        DARK,
+        MODENA
     }
 
     private final Appearance appearance;
@@ -43,17 +45,24 @@ public final class ThemeSnapshot {
         return appearance == Appearance.DARK;
     }
 
+    public boolean modena() { return appearance == Appearance.MODENA; }
+
     public void apply(Scene scene) {
-        List<String> sheets = List.of(
+        // Modena is JavaFX's built-in user-agent stylesheet, not a lookalike.
+        // Precision styles also inherit Modena as their original UA baseline.
+        if (modena() && !Application.STYLESHEET_MODENA.equals(Application.getUserAgentStylesheet())) {
+            Application.setUserAgentStylesheet(Application.STYLESHEET_MODENA);
+        }
+        List<String> sheets = modena() ? List.of(resource("/styles/modena-application.css")) : List.of(
                 resource("/styles/tokens.css"),
                 resource("/styles/base.css"),
                 resource(dark() ? "/styles/dark.css" : "/styles/light.css")
         );
         scene.getStylesheets().setAll(sheets);
         scene.getRoot().getStyleClass().removeIf(value -> value.startsWith("theme-") || value.startsWith("accent-"));
-        scene.getRoot().getStyleClass().add(dark() ? "theme-dark" : "theme-light");
-        scene.getRoot().getStyleClass().add("accent-" + accent);
-        scene.getRoot().getStyleClass().add("mt-root");
+        scene.getRoot().getStyleClass().add(modena() ? "theme-modena" : dark() ? "theme-dark" : "theme-light");
+        if (!modena()) scene.getRoot().getStyleClass().add("accent-" + accent);
+        if (!scene.getRoot().getStyleClass().contains("mt-root")) scene.getRoot().getStyleClass().add("mt-root");
         scene.getRoot().setStyle("-fx-font-size: " + fontSize + "px;");
     }
 

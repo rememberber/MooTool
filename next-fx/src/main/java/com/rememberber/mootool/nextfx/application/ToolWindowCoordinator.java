@@ -87,6 +87,11 @@ public final class ToolWindowCoordinator {
         onDocked.accept(session.toolId());
     }
 
+    /** Reapply the selected stylesheet without recreating any live tool session. */
+    public void refreshTheme() {
+        for (Stage stage : stages.values()) applyTheme.accept(stage.getScene());
+    }
+
     public void focus(ToolId toolId) {
         Stage stage = stages.get(toolId);
         if (stage != null) {

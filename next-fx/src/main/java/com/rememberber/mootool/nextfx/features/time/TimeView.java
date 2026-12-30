@@ -3,6 +3,7 @@ package com.rememberber.mootool.nextfx.features.time;
 import com.rememberber.mootool.nextfx.domain.time.TimeEngine;
 import com.rememberber.mootool.nextfx.infrastructure.SqliteDatabase;
 import com.rememberber.mootool.nextfx.ui.i18n.Translator;
+import com.rememberber.mootool.nextfx.ui.theme.ThemeSnapshot;
 import com.rememberber.mootool.nextfx.ui.shell.ToolActionEvent;
 import javafx.animation.*;
 import javafx.geometry.Insets;
@@ -19,7 +20,7 @@ public final class TimeView extends BorderPane {
  private final Translator t;private final SqliteDatabase db;
  private final TextField input=new TextField();private final ComboBox<String> zone=new ComboBox<>(),mode=new ComboBox<>(),overlap=new ComboBox<>();
  private final TextArea output=new TextArea();private final Label status=new Label();private final ListView<String> history=new ListView<>();
- private List<SqliteDatabase.HistoryRow> rows=List.of();private Stage clock;private Timeline ticks;
+ private List<SqliteDatabase.HistoryRow> rows=List.of();private Stage clock;private Timeline ticks;private java.util.function.Supplier<ThemeSnapshot> theme;
  public TimeView(Translator t,SqliteDatabase db){
   this.t=t;this.db=db;Label title=new Label(t.t("app.nav.timeConvert"));title.getStyleClass().add("mt-section-title");
   var zones=new ArrayList<>(ZoneId.getAvailableZoneIds());zones.add("UTC");zone.getItems().setAll(zones.stream().distinct().sorted().toList());zone.setEditable(true);zone.setValue(ZoneId.systemDefault().getId());zone.getEditor().setText(zone.getValue());zone.setId("time-zone");
@@ -49,9 +50,11 @@ public final class TimeView extends BorderPane {
  }catch(IllegalArgumentException e){status.setText(t.t("time.error."+e.getMessage()));}}
  private void refresh(){rows=db.history().latest("timeConvert",30);history.getItems().setAll(rows.stream().map(r->r.summary()+" · "+r.input()).toList());}
  private void restore(){int i=history.getSelectionModel().getSelectedIndex();if(i<0||i>=rows.size())return;var row=rows.get(i);try{String[] m=row.extra().split("\\|",3);int x=Integer.parseInt(m[0]),o=Integer.parseInt(m[1]);if(x<0||x>2||o<0||o>2)return;ZoneId.of(m[2]);mode.getSelectionModel().select(x);overlap.getSelectionModel().select(o);zone.setValue(m[2]);input.setText(row.input());output.setText(row.output());}catch(RuntimeException ignored){}}
+ public TimeView withTheme(java.util.function.Supplier<ThemeSnapshot> theme){this.theme=theme;return this;}
+ public void applyClockTheme(ThemeSnapshot choice){if(clock!=null&&clock.getScene()!=null)choice.apply(clock.getScene());}
  void showClock(boolean fullscreen){try{ZoneId selected=zoneId();if(clock!=null){clock.toFront();return;}clock=new Stage();if(getScene()!=null)clock.initOwner(getScene().getWindow());Label time=new Label();time.setId("clock-time");time.setStyle("-fx-font-size: 64px; -fx-font-weight: 600;");Label date=new Label();Label location=new Label(selected.getId());Button exit=new Button(t.t("time.exit"));exit.setOnAction(e->clock.close());VBox body=new VBox(20,time,date,location,exit);body.setAlignment(javafx.geometry.Pos.CENTER);body.getStyleClass().add("root");
  Runnable render=()->{var now=ZonedDateTime.now(selected);time.setText(now.format(DateTimeFormatter.ofPattern("HH:mm:ss")));date.setText(now.toLocalDate().toString());};
- Scene scene=new Scene(body,800,500);if(getScene()!=null)scene.getStylesheets().setAll(getScene().getStylesheets());clock.setScene(scene);clock.setTitle(t.t("time.clock"));clock.setOnHidden(e->{if(ticks!=null)ticks.stop();ticks=null;clock=null;});scene.setOnKeyPressed(e->{if(e.getCode()==javafx.scene.input.KeyCode.ESCAPE&&clock!=null)clock.close();});render.run();ticks=new Timeline(new KeyFrame(Duration.seconds(1),e->render.run()));ticks.setCycleCount(Animation.INDEFINITE);clock.setOnShown(e->{if(ticks!=null)ticks.play();});clock.show();if(fullscreen&&clock!=null)clock.setFullScreen(true);
+ Scene scene=new Scene(body,800,500);if(theme!=null)theme.get().apply(scene);else if(getScene()!=null)scene.getStylesheets().setAll(getScene().getStylesheets());clock.setScene(scene);clock.setTitle(t.t("time.clock"));clock.setOnHidden(e->{if(ticks!=null)ticks.stop();ticks=null;clock=null;});scene.setOnKeyPressed(e->{if(e.getCode()==javafx.scene.input.KeyCode.ESCAPE&&clock!=null)clock.close();});render.run();ticks=new Timeline(new KeyFrame(Duration.seconds(1),e->render.run()));ticks.setCycleCount(Animation.INDEFINITE);clock.setOnShown(e->{if(ticks!=null)ticks.play();});clock.show();if(fullscreen&&clock!=null)clock.setFullScreen(true);
  }catch(RuntimeException e){status.setText(t.t("time.error.invalid"));}}
  Stage clockWindow(){return clock;}
  boolean ticking(){return ticks!=null&&ticks.getStatus()==Animation.Status.RUNNING;}
