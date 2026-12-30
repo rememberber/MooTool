@@ -45,6 +45,31 @@ class EvidenceTests(unittest.TestCase):
         jobs[0]['steps'][0]['conclusion']='skipped'
         with self.assertRaises(ValueError):ev.validate_report(report,args,run,jobs,artifacts)
 
+    def test_cpui_exact_hosted_receipt_inventory(self):
+        import runpy
+        project=Path(__file__).resolve().parent.parent/'next-cpui'
+        shipping_names=runpy.run_path(str(project/'scripts/collect-release-candidate.py'))['names']
+        for platform in ('macos-15','macos-15-intel','windows-latest','ubuntu-latest'):
+            with self.subTest(platform=platform):
+                names=shipping_names(VERSION,platform)
+                if platform=='ubuntu-latest':
+                    names.append('MooTool-CPUI-Linux-x64-ci.tar.gz')
+                with tempfile.TemporaryDirectory() as tmp:
+                    root=Path(tmp)
+                    for n in names:
+                        data=n.encode();(root/n).write_bytes(data)
+                        for alg in ('sha256','sha512'):
+                            (root/(n+'.'+alg)).write_text(hashlib.new(alg,data).hexdigest()+'  '+n+'\n')
+                    for name in ('dependency-inventory.json','hosted-package.json','hosted-benchmark.json'):
+                        (root/name).write_text('{"execution":"hosted-ci"}')
+                    rows=ev.records(root,'cpui')
+                    ev.require_candidate_assets('cpui',platform,VERSION,rows)
+                    for required in ('hosted-package.json','hosted-benchmark.json','dependency-inventory.json',names[0]+'.sha512'):
+                        with self.assertRaisesRegex(ValueError,'missing='):
+                            ev.require_candidate_assets('cpui',platform,VERSION,[row for row in rows if row['name']!=required])
+                    with self.assertRaisesRegex(ValueError,'unexpected='):
+                        ev.require_candidate_assets('cpui',platform,VERSION,rows+[dict(name='local-arm-package.json')])
+
     def test_public_inventory(self):
         row=dict(name='test.zip',bytes=10,sha256='a'*64,sha512='b'*128)
         item=dict(name='test.zip',size=10,digest='sha256:'+'a'*64,state='uploaded',id=222)
