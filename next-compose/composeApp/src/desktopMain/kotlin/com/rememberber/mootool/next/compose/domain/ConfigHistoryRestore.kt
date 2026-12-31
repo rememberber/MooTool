@@ -6,6 +6,7 @@ import com.rememberber.mootool.next.compose.sessions.ConfigSession
 /** F10 配置转换历史恢复（convert / validate / format）。 */
 object ConfigHistoryRestore {
     fun apply(session: ConfigSession, item: HistoryRecord) {
+        session.invalidate()
         when (item.options) {
             ConfigHistoryMetadata.TO_YAML -> {
                 session.tab = "convert"
@@ -17,11 +18,23 @@ object ConfigHistoryRestore {
                 session.yaml = item.input
                 session.properties = item.output
             }
-            ConfigHistoryMetadata.VALIDATE, ConfigHistoryMetadata.FORMAT -> {
+            ConfigHistoryMetadata.FORMAT -> {
+                session.tab = "validate"
+                session.validateSource = item.input
+                session.formattedResult = item.output
+                session.validation = ""
+                session.valid = true
+            }
+            ConfigHistoryMetadata.VALIDATE, ConfigHistoryMetadata.VALIDATE_OK, ConfigHistoryMetadata.VALIDATE_ERROR -> {
                 session.tab = "validate"
                 session.validateSource = item.input
                 session.validation = item.output
-                session.valid = item.options == ConfigHistoryMetadata.FORMAT || item.output.isNotEmpty()
+                session.formattedResult = ""
+                session.valid = when (item.options) {
+                    ConfigHistoryMetadata.VALIDATE_OK -> true
+                    ConfigHistoryMetadata.VALIDATE_ERROR -> false
+                    else -> item.output.takeIf { it.equals("valid", true) || it == "YAML is valid" || it == "YAML 格式有效" }?.let { true }
+                }
             }
             else -> {
                 session.tab = "convert"

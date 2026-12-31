@@ -8,6 +8,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ColorEngineTest {
+    @Test fun exactSrgbContrastAndAccessibleText() {
+        val black=RgbColor(0,0,0);val white=RgbColor(255,255,255)
+        assertEquals(21.0,ColorEngine.contrastRatio(black,white),0.000001)
+        assertEquals(1.0,ColorEngine.contrastRatio(black,black),0.000001)
+        assertEquals(0.21586,ColorEngine.relativeLuminance(RgbColor(128,128,128)),0.00001)
+        assertEquals("#000000",ColorEngine.bestTextColor(RgbColor(118,118,118)))
+        for(level in 0..255){val bg=RgbColor(level,level,level);assertTrue(ColorEngine.contrastRatio(bg,ColorEngine.parseColor(ColorEngine.bestTextColor(bg)))>=4.5)}
+    }
+
     @Test
     fun parsesShortLongHexAndRgb() {
         assertEquals(RgbColor(0, 255, 136), ColorEngine.parseColor("#0f8"))

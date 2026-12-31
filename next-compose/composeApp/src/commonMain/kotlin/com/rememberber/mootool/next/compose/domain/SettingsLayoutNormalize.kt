@@ -16,11 +16,12 @@ object SettingsLayoutNormalize {
         val base = SettingsGeneralNormalize.apply(settings, defaults)
         val normalized = base.copy(
             appearance = base.appearance.copy(
-                interfaceStyle = normalizeInterfaceStyle(base.appearance.interfaceStyle, defaults.appearance.interfaceStyle),
+                interfaceStyle = normalizeInterfaceStyle(base.appearance.interfaceStyle, if(defaults.appearance.interfaceStyle=="precision") "modern" else defaults.appearance.interfaceStyle),
                 theme = normalizeTheme(base.appearance.theme, defaults.appearance.theme),
-                accentColor = normalizeAccentColor(base.appearance.accentColor, defaults.appearance.accentColor),
+                accentColor = normalizeAccentColor(base.appearance.accentColor, if(defaults.appearance.accentColor=="yellow") "blue" else defaults.appearance.accentColor),
                 fontFamily = normalizeUiFontFamily(base.appearance.fontFamily, defaults.appearance.fontFamily),
             ),
+            workspace = base.workspace.copy(favoriteToolIds = base.workspace.favoriteToolIds.mapNotNull { ToolId.fromId(it)?.id }.filter { it != ToolId.Mootool.id }.distinct().take(25)),
             layout = base.layout.copy(
                 navigationStyle = normalizeNavigationStyle(base.layout.navigationStyle, defaults.layout.navigationStyle),
                 customGroups = normalizeCustomGroups(base.layout.customGroups),
@@ -34,7 +35,7 @@ object SettingsLayoutNormalize {
         val normalized = value.trim().lowercase()
         return when (normalized) {
             "miui-v5", "miuiv5" -> "miui-v5"
-            "modern", "quiet", "hero", "smartisan", "claude" -> normalized
+            "precision", "modern", "quiet", "hero", "smartisan", "claude" -> normalized
             else -> fallback
         }
     }

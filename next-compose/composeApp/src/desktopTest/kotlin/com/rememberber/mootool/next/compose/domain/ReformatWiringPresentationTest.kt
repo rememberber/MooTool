@@ -89,4 +89,17 @@ class ReformatWiringPresentationTest {
             file.delete()
         }
     }
+    @Test fun `export is exclusive and malformed utf8 import rejected`() {
+        val root = kotlin.io.path.createTempDirectory("format-safe").toFile()
+        try {
+            val existing = root.resolve("original.xml").apply { writeText("original") }
+            assertTrue(ReformatWiringPresentation.runWriteResult(existing, "replacement") is ReformatWiringPresentation.WriteResultOutcome.Failure)
+            assertEquals("original", existing.readText())
+            val target = root.resolve("new.xml")
+            assertTrue(ReformatWiringPresentation.runWriteResult(target, "<r>文本</r>") is ReformatWiringPresentation.WriteResultOutcome.Success)
+            assertEquals("<r>文本</r>", target.readText())
+            val invalid = root.resolve("invalid.xml").apply { writeBytes(byteArrayOf(0xc3.toByte(), 0x28)) }
+            assertTrue(ReformatWiringPresentation.runReadSourceFile(invalid) is ReformatWiringPresentation.ReadSourceOutcome.Failure)
+        } finally { root.deleteRecursively() }
+    }
 }

@@ -1,0 +1,20 @@
+{
+  "name": "OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+  "bytes": 115300994,
+  "sha256": "427e3eaec042f61c93258b5a42c86f3ddbad45a2ba95132dd4a3e3c07414bc8c",
+  "officialAssetId": 765009855,
+  "published": false,
+  "structure": {
+    "root": "jdk-21.0.13.1+2-src",
+    "entries": 85530,
+    "requiredSourceFiles": [
+      "ADDITIONAL_LICENSE_INFO",
+      "ASSEMBLY_EXCEPTION",
+      "LICENSE",
+      "README.md",
+      "configure",
+      "src/java.base/share/classes/java/lang/Object.java"
+    ]
+  },
+  "scope": "Exact official archive bytes; source completeness/legal review remains separate"
+}

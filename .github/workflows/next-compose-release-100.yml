@@ -1,0 +1,83 @@
+name: Publish approved Compose 1.0.0 retained media
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: next-compose-release-1.0.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: rememberber/MooTool
+      SOURCE: 2353b55646d7180835d6a507f3d9f2caa9c07808
+      TAG: next-compose-v1.0.0
+      FINGERPRINT: beb582254d284b84cac2cca211e0e536abe83c0a515f2035f308996d17e1be9f
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 2353b55646d7180835d6a507f3d9f2caa9c07808
+          persist-credentials: false
+      - name: Verify draft, source and retain exact CI media without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$SOURCE"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          mkdir -p "$RUNNER_TEMP/compose-stage/draft" "$RUNNER_TEMP/compose-stage/media" "$RUNNER_TEMP/compose-stage/files"
+          cd "$RUNNER_TEMP/compose-stage/draft"
+          gh release download "$TAG" --pattern 'three-platform-gate-2353b556.json' --pattern 'next-compose-update-manifest.txt*' --pattern 'OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz' --pattern 'temurin-build-8d9fd6fa96e5066571a13823b07c2934e5958d8b.tar.gz'
+          printf '%s  %s\n' 3261ac43fdb0859b0a1ce7defc17c08059d6e752de1110739ba82a17a00442ee three-platform-gate-2353b556.json d39309ab8db3e9f4d6cddf62957a61338753502b8c1ed74fe44fa49241a81187 next-compose-update-manifest.txt 906158700168f12400db3a854e43c547669a1d896dd310277d28641a07017ddf next-compose-update-manifest.txt.sig | sha256sum -c -
+          base64 -d "$GITHUB_WORKSPACE/next-compose/composeApp/src/desktopMain/resources/next-compose-update-public-key.txt" > "$RUNNER_TEMP/compose-stage/pub.der"
+          test "$(sha256sum "$RUNNER_TEMP/compose-stage/pub.der" | cut -d' ' -f1)" = "$FINGERPRINT"
+          { printf 'mootool-next-compose-update-v1\n'; cat next-compose-update-manifest.txt; } > "$RUNNER_TEMP/compose-stage/message"
+          openssl pkeyutl -verify -pubin -keyform DER -inkey "$RUNNER_TEMP/compose-stage/pub.der" -rawin -in "$RUNNER_TEMP/compose-stage/message" -sigfile next-compose-update-manifest.txt.sig
+          python3 - <<'PY'
+          import json,pathlib,os,subprocess,concurrent.futures
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'compose-stage'; r=json.loads((root/'draft/three-platform-gate-2353b556.json').read_text()); assert set(r['hosted'])=={'macos-arm64','windows-x64','linux-x64'}
+          def download(entry):
+              artifact=entry['proof']['mediaArtifact']['id'];path=root/'media'/f'{artifact}.zip'
+              with path.open('xb') as f: subprocess.run(['gh','api',f'repos/{os.environ["GH_REPO"]}/actions/artifacts/{artifact}/zip'],stdout=f,check=True,timeout=300)
+          with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(download,r['hosted'].values()))
+          PY
+          cd "$GITHUB_WORKSPACE/next-compose"
+          python3 docs/precision-studio/release-preflight/prepare.py --receipt "$RUNNER_TEMP/compose-stage/draft/three-platform-gate-2353b556.json" --version 1.0.0 --commit "$SOURCE" --expected-public-fingerprint "$FINGERPRINT" --jdk-source "$RUNNER_TEMP/compose-stage/draft/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz" --jdk-build-source "$RUNNER_TEMP/compose-stage/draft/temurin-build-8d9fd6fa96e5066571a13823b07c2934e5958d8b.tar.gz" --media-dir "$RUNNER_TEMP/compose-stage/media" --output "$RUNNER_TEMP/compose-stage/preflight"
+          cmp "$RUNNER_TEMP/compose-stage/preflight/UNSIGNED-DO-NOT-PUBLISH-manifest.txt" "$RUNNER_TEMP/compose-stage/draft/next-compose-update-manifest.txt"
+      - name: Upload only exact verified native assets, verify draft digests, publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess,zipfile,shutil,concurrent.futures
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])/'compose-stage'; plan=json.loads((root/'preflight/release-dry-run.json').read_text()); assert len(plan['verifiedMedia'])==3 and plan['sourceCommit']==os.environ['SOURCE']
+          expected={}
+          def dig(path):
+              with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+          for e in plan['media']:
+              with zipfile.ZipFile(root/'media'/f'{e["artifact"]["id"]}.zip') as z:
+                  for item in e['files']:
+                      target=root/'files'/item['name']; assert target.name==item['name'] and 'macos-x64' not in target.name
+                      with z.open(item['name']) as inp,target.open('xb') as out:shutil.copyfileobj(inp,out,1024*1024)
+                      assert target.stat().st_size==item['bytes'] and dig(target)==item['sha256'];expected[target.name]=(target.stat().st_size,dig(target))
+          for f in (root/'draft').iterdir():expected[f.name]=(f.stat().st_size,dig(f))
+          assert len(expected)==11
+          def release():return json.loads(subprocess.check_output(['gh','api',f'repos/{os.environ["GH_REPO"]}/releases/tags/{os.environ["TAG"]}']))
+          def validate(r,complete):
+              rows={a['name']:a for a in r['assets']};assert set(rows)<=set(expected) and (not complete or set(rows)==set(expected))
+              for name,a in rows.items():assert (a['size'],a['digest'])==(expected[name][0],'sha256:'+expected[name][1]),name
+              return rows
+          r=release();assert r['draft'];rows=validate(r,False)
+          def upload(f):subprocess.run(['gh','release','upload',os.environ['TAG'],str(f)],check=True,timeout=180)
+          with concurrent.futures.ThreadPoolExecutor(3) as pool:list(pool.map(upload,[f for f in (root/'files').iterdir() if f.name not in rows]))
+          r=release();assert r['draft'];validate(r,True)
+          # Stable independent product, preserve the repository-wide Latest release.
+          subprocess.run(['gh','release','edit',os.environ['TAG'],'--draft=false','--latest=false','--prerelease=false'],check=True,timeout=60)
+          r=release();assert not r['draft'] and not r['prerelease'];rows=validate(r,True)
+          print(json.dumps({'url':r['html_url'],'releaseId':r['id'],'tag':r['tag_name'],'source':os.environ['SOURCE'],'assetCount':len(rows),'assets':[{k:a[k] for k in ('id','name','size','digest')} for a in rows.values()]},indent=2))
+          PY

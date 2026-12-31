@@ -1,0 +1,26 @@
+{
+  "implementor": "Eclipse Adoptium",
+  "semanticVersion": "21.0.13.1+2",
+  "sourceRepository": "https://github.com/adoptium/jdk21u.git",
+  "sourceCommit": "8799347eca78",
+  "buildRepository": "https://github.com/adoptium/temurin-build.git",
+  "buildCommit": "8d9fd6fa96e5066571a13823b07c2934e5958d8b",
+  "archive": "OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+  "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+  "sha256": "427e3eaec042f61c93258b5a42c86f3ddbad45a2ba95132dd4a3e3c07414bc8c",
+  "status": "Official exact source archive bytes privately staged and structure checked; public source distribution not performed",
+  "officialAssetId": 765009855,
+  "bytes": 115300994,
+  "releaseTag": "jdk-21.0.13.1+2",
+  "requiredReleaseOperation": "Download exact asset once in authorized release environment; verify size and SHA-256; stage same archive for all architectures, alongside binary release, publish only with authorized release and verify advertised downloadable bytes. Retain corresponding-source availability and applicable license text; do not rely on upstream link alone. Review build scripts/patches, source completeness and applicable GPL distribution method before publication.",
+  "sourceRoot": "jdk-21.0.13.1+2-src",
+  "archiveEntries": 85530,
+  "requiredSourceFiles": [
+    "LICENSE",
+    "ASSEMBLY_EXCEPTION",
+    "ADDITIONAL_LICENSE_INFO",
+    "README.md",
+    "configure",
+    "src/java.base/share/classes/java/lang/Object.java"
+  ]
+}

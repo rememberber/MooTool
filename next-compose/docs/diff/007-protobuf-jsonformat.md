@@ -24,4 +24,4 @@
 
 - JSON 排版与缺省 repeated 是否输出空数组，可能与 protobufjs `defaults: true` 不完全一致。
 - 用户 `import` 其他文件或未随包的非 well-known 路径会编译失败。
-- `JsonFormat` 对未知 JSON 字段默认忽略（与 Java 工具一致），不会像 `verify` 那样全部拒绝。
+- Precision Studio P3 改为严格未知字段失败：JSON 未知字段不静默丢弃；二进制存在当前 schema 无法表示的未知字段时保留原字节并提示使用 Wire 或更新定义。

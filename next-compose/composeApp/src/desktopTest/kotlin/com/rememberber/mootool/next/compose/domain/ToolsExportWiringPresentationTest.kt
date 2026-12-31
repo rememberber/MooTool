@@ -16,7 +16,7 @@ class ToolsExportWiringPresentationTest {
         val dir = System.getProperty("java.io.tmpdir")
         val path = ToolsExportWiringPresentation.defaultMergePdfPath(dir)
         assertTrue(path.endsWith("merge.pdf"))
-        assertEquals("$dir/merge.pdf".replace("//", "/"), path.replace("//", "/"))
+        assertEquals(java.nio.file.Path.of(dir).resolve("merge.pdf").normalize(), java.nio.file.Path.of(path).normalize())
     }
 
     @Test

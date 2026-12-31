@@ -46,4 +46,11 @@ class UaEngineTest {
         assertEquals(UaEngine.UNKNOWN, unknown.os)
         assertFailsWith<UaException> { UaEngine.parse("   ") }
     }
+    @Test fun `iOS browser reports WebKit inference not Blink and unknown is not desktop`() {
+        val ua="Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.0.0 Mobile/15E148 Safari/604.1"
+        assertEquals("WebKit",UaEngine.parse(ua).engine)
+        assertEquals(UaEngine.UNKNOWN,UaEngine.parse("unknown-agent/1").deviceType)
+        assertEquals("tablet",UaEngine.parse("Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36").deviceType)
+        assertFailsWith<UaException>{UaEngine.parse("x".repeat(UaEngine.MAX_UA_CHARS+1))}
+    }
 }

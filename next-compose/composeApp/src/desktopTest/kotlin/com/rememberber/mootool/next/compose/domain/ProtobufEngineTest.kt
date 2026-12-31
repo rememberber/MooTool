@@ -80,4 +80,28 @@ class ProtobufEngineTest {
         }
         assertEquals("wire", truncated.code)
     }
+    @Test fun `exact golden bytes qualified types and unknown fields are guarded`() {
+        assertEquals("0a034d6f6f1019",ProtobufEngine.jsonToProtobuf(personProto,"Person","""{"name":"Moo","age":25}""",ProtobufBinaryFormat.Hex))
+        assertFailsWith<ProtobufException> { ProtobufEngine.jsonToProtobuf(personProto,"Wrong.Person","{}",ProtobufBinaryFormat.Hex) }
+        assertFailsWith<ProtobufException> { ProtobufEngine.jsonToProtobuf(personProto,"Person","""{"unknown":1}""",ProtobufBinaryFormat.Hex) }
+        assertFailsWith<ProtobufException> { ProtobufEngine.protobufToJson(personProto,"Person","2001",ProtobufBinaryFormat.Hex) }
+        val duplicate="syntax = \"proto3\"; package p; message A { message Person { string name = 1; } } message B { message Person { int32 age = 1; } }"
+        assertFailsWith<ProtobufException> { ProtobufEngine.jsonToProtobuf(duplicate,"Person","{}",ProtobufBinaryFormat.Hex) }
+        assertEquals("0801",ProtobufEngine.jsonToProtobuf(duplicate,"p.B.Person","""{"age":1}""",ProtobufBinaryFormat.Hex))
+    }
+    @Test fun `wire validates group field numbers and bounds`() {
+        assertTrue(ProtobufEngine.decodeWire("13180114",ProtobufBinaryFormat.Hex).contains("field=2"))
+        assertFailsWith<ProtobufException> { ProtobufEngine.decodeWire("1318010c",ProtobufBinaryFormat.Hex) }
+        assertFailsWith<ProtobufException> { ProtobufEngine.decodeWire("14",ProtobufBinaryFormat.Hex) }
+        assertFailsWith<ProtobufException> { ProtobufEngine.decodeWire("0801".repeat(20001),ProtobufBinaryFormat.Hex) }
+        val oversized=java.util.Base64.getEncoder().encodeToString(ByteArray(ProtobufEngine.MAX_BINARY_BYTES+1))
+        assertFailsWith<ProtobufException> { ProtobufEngine.parseBinary(oversized,ProtobufBinaryFormat.Base64) }
+    }
+    @Test fun `definition formatting retains block comments and literal braces`() {
+        val proto="syntax = \"proto3\"; /* { ; } */ message P { string text=1; }"
+        val out=ProtobufEngine.formatProtoDefinition(proto)
+        assertTrue(out.contains("/* { ; } */"))
+        assertEquals(out,ProtobufEngine.formatProtoDefinition(out))
+        assertFailsWith<ProtobufException> { ProtobufEngine.formatProtoDefinition("message M { /* unclosed") }
+    }
 }

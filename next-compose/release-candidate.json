@@ -1,0 +1,13 @@
+{
+  "product": "next-compose",
+  "version": "1.0.0",
+  "keyId": "mootool-next-compose-ota-v1",
+  "publicKeySpkiSha256": "beb582254d284b84cac2cca211e0e536abe83c0a515f2035f308996d17e1be9f",
+  "mode": "approved-stable-candidate",
+  "published": false,
+  "platforms": [
+    "linux-x64",
+    "macos-arm64",
+    "windows-x64"
+  ]
+}

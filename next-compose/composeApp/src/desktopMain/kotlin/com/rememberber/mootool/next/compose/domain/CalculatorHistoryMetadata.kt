@@ -4,7 +4,7 @@ package com.rememberber.mootool.next.compose.domain
 object CalculatorHistoryMetadata {
     const val MARKER = "calc"
 
-    fun encode(): String = MARKER
+    fun encode(operation: String = MARKER): String = if (operation == MARKER) MARKER else "$MARKER:$operation"
 
     fun decode(options: String): String = options.trim().ifEmpty { MARKER }
 }

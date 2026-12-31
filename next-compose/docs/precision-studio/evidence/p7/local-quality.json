@@ -1,0 +1,65 @@
+{
+  "product": "next-compose",
+  "version": "0.99.0",
+  "platform": "macos-arm64",
+  "suiteCount": 459,
+  "tests": {
+    "tests": 1447,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 3
+  },
+  "matrix": {
+    "P3": {
+      "tools": 10,
+      "localeThemeWidthConfigurations": 18
+    },
+    "P4": {
+      "tools": 6,
+      "localeThemeWidthConfigurations": 18
+    },
+    "P5": {
+      "tools": 6,
+      "localeThemeWidthConfigurations": 18
+    },
+    "P7NativeEditors": {
+      "tools": 3,
+      "actualAwtConfigurations": 54
+    },
+    "homeAndSettingsWorkbench": {
+      "actualConfigurationsPerRoute": 24
+    },
+    "scope": "Each of 26 tools and settings at 560/960/1440, 3 locales, 2 appearances, through combined existing and P7 matrix tests; extra 1200 shell checks. Render/visible control coverage does not imply every interaction or physical input verified."
+  },
+  "performance": [
+    {
+      "noteBytes": 4620000,
+      "noteLines": 20000,
+      "noteLoadMs": 229.226125,
+      "noteSelectMs": 0.111834,
+      "noteUndoMs": 94.218875,
+      "jsonBytes": 1617781,
+      "jsonRecords": 20000,
+      "jsonLoadMs": 4440.572792,
+      "jsonSelectMs": 5.271333,
+      "jsonUndoMs": 359.610792,
+      "jsonFormatMs": 24.168417,
+      "heapUsedBefore": 186256280,
+      "heapUsedAfter": 288673088
+    },
+    {
+      "pdfWidth": 960,
+      "batchCount": 2,
+      "elapsedMs": 1351.414833,
+      "beforeBytes": 1883416,
+      "afterBytes": 418132
+    },
+    {
+      "pdfWidth": 560,
+      "batchCount": 2,
+      "elapsedMs": 1333.7465,
+      "beforeBytes": 1883416,
+      "afterBytes": 418132
+    }
+  ]
+}

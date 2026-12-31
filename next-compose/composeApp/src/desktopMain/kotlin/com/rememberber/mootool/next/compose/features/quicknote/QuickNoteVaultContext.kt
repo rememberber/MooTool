@@ -162,8 +162,18 @@ internal fun quickNoteSaveCurrent(
         return false
     }
     val disk = runCatching { vault.readOrNull(name) }.getOrNull()
-    val diskBody = disk?.let { NoteFrontmatter.parse(it, name.substringAfterLast('/').substringBeforeLast('.')).content }
-    if (!VaultConflictEngine.canOverwrite(session.savedText, diskBody, session.editor.text)) {
+    val parsedDisk = if(disk==null) null else runCatching { vault.readNote(name) }.getOrNull()
+    val diskBody = parsedDisk?.content
+    val diskMetadata = parsedDisk?.metadata
+    if (session.recoveredBaselineUnknown && diskBody != null && diskBody == session.editor.text &&
+        diskMetadata != null && diskMetadata.copy(style=session.metadata.style,modifiedAt=session.metadata.modifiedAt)==session.metadata) {
+        session.savedText = diskBody
+        session.metadata = diskMetadata
+        session.savedMetadata = diskMetadata
+        return true
+    }
+    val metadataConflict = diskMetadata != null && diskMetadata != session.savedMetadata && diskMetadata != session.metadata
+    if (session.recoveredBaselineUnknown || metadataConflict || !VaultConflictEngine.canOverwrite(session.savedText, diskBody, session.editor.text)) {
         onConflict(VaultConflictState(name, session.editor.text, diskBody, disk == null))
         session.error = container.t("vault.conflict.blocked")
         return false
@@ -265,7 +275,11 @@ internal fun quickNoteApplyExternalChange(
     }
     if (current !in paths) return false
     val disk = vault.readOrNull(current)
-    val diskBody = disk?.let { NoteFrontmatter.parse(it, current.substringAfterLast('/').substringBeforeLast('.')).content }
+    val parsedDisk = if(disk==null) null else runCatching { vault.readNote(current) }.getOrNull()
+    val diskBody = parsedDisk?.content
+    if(session.recoveredBaselineUnknown || (parsedDisk!=null && parsedDisk.metadata != session.savedMetadata && parsedDisk.metadata != session.metadata)) {
+        onConflict(VaultConflictState(current,session.editor.text,diskBody,diskBody==null));return false
+    }
     return when (VaultConflictEngine.decide(current, current, session.editor.text, session.savedText, diskBody)) {
         VaultChangeKind.Reload -> {
             quickNoteOpenVaultFile(session, vault, current)

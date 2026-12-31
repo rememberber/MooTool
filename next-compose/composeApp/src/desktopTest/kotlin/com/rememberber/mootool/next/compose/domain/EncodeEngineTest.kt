@@ -44,4 +44,11 @@ class EncodeEngineTest {
         assertEquals(source, EncodeEngine.urlDecode(EncodeEngine.urlEncode(source, UrlCharset.Utf8), UrlCharset.Utf8))
         assertEquals("MooTool 编码转换", EncodeEngine.fromUnicode(EncodeEngine.toUnicode("MooTool 编码转换")))
     }
+    @Test fun `explicit hex numeric codepoints and raw supplementary URL characters round trip`() {
+        assertEquals("A",EncodeEngine.convert(EncodeTab.Ascii,false,"41",UrlCharset.Utf8,AsciiFormat.Hex))
+        assertEquals("🚀 a",EncodeEngine.urlDecode("🚀%20a",UrlCharset.Utf8))
+        assertFailsWith<EncodeException> { EncodeEngine.urlDecode("broken%2",UrlCharset.Utf8) }
+        assertFailsWith<EncodeException> { EncodeEngine.asciiToText("D800",AsciiFormat.Hex) }
+        assertFailsWith<EncodeException> { EncodeEngine.convert(EncodeTab.Hex,true,"x".repeat(EncodeEngine.MAX_INPUT_CHARS+1),UrlCharset.Utf8,AsciiFormat.Decimal) }
+    }
 }

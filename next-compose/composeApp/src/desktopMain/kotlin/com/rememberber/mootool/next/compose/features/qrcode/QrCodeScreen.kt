@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,6 +102,7 @@ fun QrCodeScreen(container: AppContainer, detached: Boolean) {
     var historyItems by remember { mutableStateOf(emptyList<HistoryRecord>()) }
     val colors = MooTheme.colors
     val scope = rememberCoroutineScope()
+    DisposableEffect(session) { onDispose { session.requestId += 1; session.busy = false } }
 
     fun refresh() {
         container.sessionManager.bump()
@@ -117,7 +120,7 @@ fun QrCodeScreen(container: AppContainer, detached: Boolean) {
             session.correction = defaults.correction
             changed = true
         }
-        if (changed) refresh()
+        if (changed) { session.requestId += 1; session.busy = false; session.pngBytes = null; refresh() }
     }
 
     LaunchedEffect(session.tab, session.historyTick, revision) {
@@ -145,6 +148,8 @@ fun QrCodeScreen(container: AppContainer, detached: Boolean) {
         MooToolTabsRow {
             QrTab.entries.forEach { tab ->
                 MooToolTab(container.t(tabTitleKey(tab)), selected = session.tab == tab, onClick = {
+                    session.requestId += 1
+                    session.busy = false
                     session.tab = tab
                     session.error = ""
                     if (tab == QrTab.History) session.historyTick += 1
@@ -192,6 +197,7 @@ private fun GeneratePanel(
         minRight = 280f,
         defaultLeftFraction = 0.5f,
         modifier = modifier.padding(12.dp),
+        stackWhenNarrow = true,
         left = {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(container.t("qrcode.content"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -199,12 +205,15 @@ private fun GeneratePanel(
                 session.content,
                 {
                     applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                        session.requestId += 1
+                        session.busy = false
+                        session.pngBytes = null
                         session.content = it
                         session.error = ""
                     }
                     onChanged()
                 },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("qr-content"),
                 singleLine = false
             )
             Row(
@@ -214,6 +223,9 @@ private fun GeneratePanel(
             ) {
                 Text(container.t("qrcode.size"), color = colors.textMuted, fontSize = 11.sp)
                 MooTextField(session.size.toString(), { value ->
+                    session.requestId += 1
+                    session.busy = false
+                    session.pngBytes = null
                     session.size = QrWiringPresentation.parseSizeField(value, session.size)
                     onChanged()
                 }, modifier = Modifier.width(80.dp), compact = true)
@@ -232,6 +244,9 @@ private fun GeneratePanel(
                         QrErrorCorrection.entries.forEach { level ->
                             MooMenuItem(onClick = {
                                 correctionOpen = false
+                                session.requestId += 1
+                                session.busy = false
+                                session.pngBytes = null
                                 session.correction = level
                                 onChanged()
                             }) {
@@ -252,16 +267,19 @@ private fun GeneratePanel(
                     onChoose = {
                         val file = pickImageFile(container, container.t("qrcode.chooseLogo")) ?: return@FileDropRow
                         persistToolsExportDirectory(container, file)
-                        applyLogoFile(container, session, file, onChanged)
+                        applyLogoFile(container, session, scope, file, onChanged)
                     },
                     onDropFiles = { files ->
-                        applyLogoFile(container, session, files.first(), onChanged)
+                        files.firstOrNull()?.let { applyLogoFile(container, session, scope, it, onChanged) }
                     }
                 )
                 if (session.logoName.isNotEmpty()) {
                     MooButton(
                         container.t("common.clear"),
                         onClick = {
+                            session.requestId += 1
+                            session.busy = false
+                            session.pngBytes = null
                             session.logoName = ""
                             session.logoPath = ""
                             session.logoImage = null
@@ -276,7 +294,7 @@ private fun GeneratePanel(
                 prominent = true,
                 p5Toolbar = true,
                 enabled = QrWiringPresentation.canGenerate(session.busy, session.content),
-                modifier = Modifier.mooQrGenerateButton(),
+                modifier = Modifier.mooQrGenerateButton().testTag("qr-generate"),
                 onClick = {
                     generateQr(container, session, scope, onChanged)
                 }
@@ -290,7 +308,7 @@ private fun GeneratePanel(
                 Modifier.mooQrPreviewActions(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MooButton(container.t("common.save"), enabled = QrWiringPresentation.hasPngOutput(session.pngBytes), p5Toolbar = true, onClick = {
+                MooButton(container.t("common.save"), modifier=Modifier.testTag("qr-save"), enabled = QrWiringPresentation.hasPngOutput(session.pngBytes), p5Toolbar = true, onClick = {
                     val bytes = session.pngBytes ?: return@MooButton
                     val file = pickSavePngFile(container, container.t("common.save")) ?: return@MooButton
                     when (val outcome = QrWiringPresentation.runWritePngFile(file, bytes)) {
@@ -327,7 +345,12 @@ private fun RecognizePanel(
     onChanged: () -> Unit
 ) {
     val colors = MooTheme.colors
-    val sourcePreview = remember(session.recognitionBytes) { session.recognitionBytes?.toImageBitmap() }
+    var sourcePreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(session.recognitionBytes) {
+        val bytes=session.recognitionBytes
+        sourcePreview=null
+        if(bytes!=null)sourcePreview=withContext(Dispatchers.Default){runCatching{QrEngine.readImage(bytes).toComposeImageBitmap()}.getOrNull()}
+    }
     IoTwoPaneRow(
         container = container,
         settings = settings,
@@ -336,6 +359,7 @@ private fun RecognizePanel(
         minRight = 280f,
         defaultLeftFraction = 0.5f,
         modifier = modifier.padding(12.dp),
+        stackWhenNarrow = true,
         left = {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -351,7 +375,7 @@ private fun RecognizePanel(
                         applyRecognitionFile(container, session, scope, file, onChanged)
                     },
                     onDropFiles = { files ->
-                        applyRecognitionFile(container, session, scope, files.first(), onChanged)
+                        files.firstOrNull()?.let { applyRecognitionFile(container, session, scope, it, onChanged) }
                     }
                 )
                 MooButton(container.t("qrcode.fromClipboard"), p5Toolbar = true, onClick = {
@@ -360,13 +384,28 @@ private fun RecognizePanel(
                         notifyQrFailure(container, session, container.t("qrcode.clipboardEmpty"), onChanged)
                         return@MooButton
                     }
-                    session.recognitionName = container.t("qrcode.clipboard")
-                    session.recognitionBytes = QrEngine.toPng(QrEngine.flattenOnWhite(image))
-                    recognizeQr(container, session, scope, onChanged)
+                    val request = ++session.requestId
+                    session.busy = true
+                    session.recognitionBytes = null
+                    session.recognitionResult = ""
+                    onChanged()
+                    scope.launch(Dispatchers.Default) {
+                        val result = runCatching { QrEngine.toPng(QrEngine.flattenOnWhite(image)) }
+                        withContext(Dispatchers.Swing) {
+                            if (session.requestId != request) return@withContext
+                            session.busy = false
+                            result.onSuccess { bytes ->
+                                session.recognitionName = container.t("qrcode.clipboard")
+                                session.recognitionBytes = bytes
+                                recognizeQr(container, session, scope, onChanged)
+                            }.onFailure { notifyQrFailure(container, session, it, onChanged) }
+                        }
+                    }
                 })
                 MooButton(
                     if (session.busy) container.t("common.processing") else container.t("qrcode.recognize"),
                     prominent = true,
+                    modifier = Modifier.testTag("qr-recognize"),
                     p5Toolbar = true,
                     enabled = QrWiringPresentation.canRecognize(session.recognitionBytes, session.busy),
                     onClick = { recognizeQr(container, session, scope, onChanged) }
@@ -380,8 +419,8 @@ private fun RecognizePanel(
             Text(container.t("qrcode.result"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             MooTextField(
                 session.recognitionResult,
-                { session.recognitionResult = it; onChanged() },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                { session.requestId += 1; session.busy = false; session.recognitionResult = it; onChanged() },
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("qr-recognition-result"),
                 singleLine = false
             )
             MooButton(container.t("common.action.copy"), enabled = QrWiringPresentation.canCopyRecognition(session.recognitionResult), p5Toolbar = true, onClick = {
@@ -488,14 +527,17 @@ private fun generateQr(
     session.busy = true
     session.error = ""
     session.notice = container.t("common.processing")
+    val request = ++session.requestId
+    session.pngBytes = null
     onChanged()
     val content = session.content
     val size = QrWiringPresentation.generateSize(session.size)
     val correction = session.correction
     val logo = session.logoImage
     scope.launch(Dispatchers.Default) {
-        val result = QrWiringPresentation.runGeneratePng(content, session.size, correction, logo)
+        val result = QrWiringPresentation.runGeneratePng(content, size, correction, logo)
         withContext(Dispatchers.Swing) {
+            if (session.requestId != request) return@withContext
             session.busy = false
             when (result) {
                 is QrWiringPresentation.GenerateOutcome.Success -> {
@@ -538,9 +580,12 @@ private fun recognizeQr(
     session.notice = container.t("common.processing")
     onChanged()
     val name = session.recognitionName
+    val request = ++session.requestId
+    session.recognitionResult = ""
     scope.launch(Dispatchers.Default) {
         val result = runCatching { QrEngine.decodePng(bytes) }
         withContext(Dispatchers.Swing) {
+            if (session.requestId != request) return@withContext
             session.busy = false
             result.onSuccess { text ->
                 session.recognitionResult = text
@@ -564,6 +609,8 @@ private fun recognizeQr(
 }
 
 private fun applyHistory(session: QrSession, item: HistoryRecord) {
+    session.requestId += 1
+    session.busy = false
     QrHistoryRestore.apply(session, item)
 }
 
@@ -620,10 +667,12 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
     return when (code) {
         "empty" -> container.t("qrcode.error.empty")
         "capacity" -> container.t("qrcode.error.capacity")
+        "logo-correction" -> container.t("qrcode.error.logoCorrection")
+        "image-size" -> container.t("qrcode.error.size")
         "invalid-image" -> container.t("qrcode.error.image")
         "not-found" -> container.t("qrcode.error.notFound")
         "too-large" -> container.t("qrcode.error.large")
-        else -> error.message ?: container.t("qrcode.error.generic")
+        else -> container.t("qrcode.error.generic")
     }
 }
 
@@ -651,7 +700,10 @@ private fun readClipboardImage(): BufferedImage? = runCatching {
     when (val data = contents.getTransferData(DataFlavor.imageFlavor)) {
         is BufferedImage -> data
         is AwtImage -> {
-            val buffered = BufferedImage(data.getWidth(null), data.getHeight(null), BufferedImage.TYPE_INT_ARGB)
+            val width = data.getWidth(null)
+            val height = data.getHeight(null)
+            if (width !in 1..QrEngine.MAX_IMAGE_EDGE || height !in 1..QrEngine.MAX_IMAGE_EDGE) return null
+            val buffered = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
             val graphics = buffered.createGraphics()
             graphics.drawImage(data, 0, 0, null)
             graphics.dispose()
@@ -667,18 +719,26 @@ private class ImageSelection(private val image: BufferedImage) : Transferable {
     override fun getTransferData(flavor: DataFlavor): Any = image
 }
 
-private fun applyLogoFile(container: AppContainer, session: QrSession, file: File, onChanged: () -> Unit) {
-    runCatching { QrEngine.readImageFile(file.toPath()) }
-        .onSuccess { image ->
-            session.logoName = file.name
-            session.logoPath = file.absolutePath
-            session.logoImage = image
-            session.error = ""
-            onChanged()
+private fun applyLogoFile(container: AppContainer, session: QrSession, scope: kotlinx.coroutines.CoroutineScope, file: File, onChanged: () -> Unit) {
+    val request = ++session.requestId
+    session.busy = true
+    session.pngBytes = null
+    onChanged()
+    scope.launch(Dispatchers.Default) {
+        val result = runCatching { QrEngine.readImageFile(file.toPath()) }
+        withContext(Dispatchers.Swing) {
+            if (session.requestId != request) return@withContext
+            session.busy = false
+            result.onSuccess { image ->
+                session.logoName = file.name
+                session.logoPath = file.absolutePath
+                session.logoImage = image
+                session.correction = QrErrorCorrection.H
+                session.error = ""
+                onChanged()
+            }.onFailure { notifyQrFailure(container, session, it, onChanged) }
         }
-        .onFailure { error ->
-            notifyQrFailure(container, session, error, onChanged)
-        }
+    }
 }
 
 private fun applyRecognitionFile(
@@ -688,9 +748,25 @@ private fun applyRecognitionFile(
     file: File,
     onChanged: () -> Unit
 ) {
-    session.recognitionName = file.name
-    session.recognitionBytes = file.readBytes()
-    recognizeQr(container, session, scope, onChanged)
+    val request = ++session.requestId
+    session.busy = true
+    session.recognitionName = ""
+    session.recognitionBytes = null
+    session.recognitionResult = ""
+    onChanged()
+    scope.launch(Dispatchers.Default) {
+        // Decode and normalize first; the UI preview never sees unvalidated encoded bytes.
+        val result = runCatching { QrEngine.toPng(QrEngine.readImageFile(file.toPath())) }
+        withContext(Dispatchers.Swing) {
+            if (session.requestId != request) return@withContext
+            session.busy = false
+            result.onSuccess { bytes ->
+                session.recognitionName = file.name
+                session.recognitionBytes = bytes
+                recognizeQr(container, session, scope, onChanged)
+            }.onFailure { notifyQrFailure(container, session, it, onChanged) }
+        }
+    }
 }
 
 private fun pickImageFile(container: AppContainer, title: String): File? =

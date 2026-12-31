@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.util.concurrent.Executors
 import kotlin.io.path.readText
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -44,7 +45,7 @@ class HttpEngineTest {
         assertEquals("application/json", source.headers.first().value)
         val parsed = HttpEngine.parseCurl(HttpEngine.toCurl(source))
         assertEquals(HttpMethod.POST, parsed.method)
-        assertEquals("https://example.com", parsed.url)
+        assertEquals("https://example.com/", parsed.url)
         assertEquals("hello world", parsed.body)
         assertTrue(parsed.headers.any { it.name == "Accept" && it.value == "application/json" })
     }
@@ -377,8 +378,7 @@ class HttpEngineTest {
         assertEquals(HttpMethod.POST, request.method)
         assertEquals("https://example.com/upload", request.url)
         assertEquals(payload, request.body)
-        val roundTrip = HttpEngine.parseCurl(HttpEngine.toCurl(request))
-        assertEquals(payload, roundTrip.body)
+        assertFailsWith<HttpException>{HttpEngine.toCurl(request)}
     }
 
     @Test
@@ -545,6 +545,13 @@ class HttpEngineTest {
             "const value = { ready: true };",
             HttpEngine.formatBody("const value={ready:true}", "text/javascript"),
         )
+    }
+    @Test fun curlExportMatchesPreparedQueryFormHeadersAndRejectsNul(){
+        val get=HttpEngine.emptyDraft().copy(url="https://example.com/x?q=1",params=listOf(HttpEngine.pair("q","a b"),HttpEngine.pair("off","never",false)),body="ignored")
+        val parsed=HttpEngine.parseCurl(HttpEngine.toCurl(get));assertEquals(HttpEngine.prepare(get).url,parsed.url);assertEquals("",parsed.body)
+        val post=get.copy(method=HttpMethod.POST,body="",cookies=listOf(HttpEngine.cookie("sid","safe")),headers=listOf(HttpEngine.pair("X-Test","value")))
+        val p1=HttpEngine.prepare(post);val p2=HttpEngine.prepare(HttpEngine.parseCurl(HttpEngine.toCurl(post)))
+        assertEquals(p1.url,p2.url);assertTrue(p1.body!!.contentEquals(p2.body!!));assertEquals(p1.headers.groupingBy{it}.eachCount(),p2.headers.groupingBy{it}.eachCount())
     }
 }
 

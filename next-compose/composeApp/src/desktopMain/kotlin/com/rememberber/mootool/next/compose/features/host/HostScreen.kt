@@ -432,16 +432,20 @@ fun HostScreen(container: AppContainer, detached: Boolean) {
                         p5Toolbar = true,
                         modifier = Modifier.mooHostApplyButton(),
                         onClick = {
+                            val reviewedContent=session.content
+                            session.applying=true;persist()
                             scope.launch(Dispatchers.IO) {
-                                val preview = HostWiringPresentation.runBuildApplyPreview(config, session.content)
+                                val preview = HostWiringPresentation.runBuildApplyPreview(config, reviewedContent)
                                 withContext(Dispatchers.Main) {
+                                    session.applying=false
                                     when (preview) {
                                         is HostWiringPresentation.ApplyPreviewOutcome.Success -> {
                                             val current = preview.preview.system
                                             session.systemPath = current.path
                                             session.systemContent = current.content
                                             session.systemWritable = current.writable
-                                            session.systemFingerprint = current.fingerprint
+                                            session.systemFingerprint = current.fileFingerprint.orEmpty()
+                                            session.applyContent=reviewedContent;session.applyRestore=false
                                             session.applyDiff = preview.preview.diff
                                             session.applyConfirm = true
                                             session.error = ""
@@ -463,31 +467,21 @@ fun HostScreen(container: AppContainer, detached: Boolean) {
                         enabled = HostWiringPresentation.canRestoreBackup(session.lastBackup, session.applying),
                         p5Toolbar = true,
                         onClick = {
-                            val backup = session.lastBackup
-                            session.applying = true
-                            persist()
-                            scope.launch(Dispatchers.IO) {
-                                val result = HostWiringPresentation.runRestoreBackup(config, backup)
-                                withContext(Dispatchers.Main) {
-                                    session.applying = false
-                                    when (result) {
-                                        is HostWiringPresentation.RestoreOutcome.Success -> {
-                                            val it = result.result
-                                            session.systemPath = it.system.path
-                                            session.systemContent = it.system.content
-                                            session.systemWritable = it.system.writable
-                                            session.systemFingerprint = it.system.fingerprint
-                                            session.applyDiff = it.diff
-                                            session.notice = container.t("host.restored")
-                                            session.error = ""
-                                        }
-                                        is HostWiringPresentation.RestoreOutcome.Failure ->
-                                            notifyHostFailure(
-                                                container,
-                                                session,
-                                                messageFor(container, result.error),
-                                            ) { persist() }
-                                    }
+                            val backup=session.lastBackup
+                            session.applying=true;persist()
+                            scope.launch(Dispatchers.IO){
+                                val result=runCatching{
+                                    val current=HostEngine.readSystem(config)
+                                    val content=HostEngine.readBackup(config,backup)
+                                    Triple(current,content,HostEngine.previewDiff(current.content,content,current.path,normalizeAfter=false))
+                                }
+                                withContext(Dispatchers.Main){
+                                    session.applying=false
+                                    result.onSuccess{(current,content,diff)->
+                                        session.systemPath=current.path;session.systemContent=current.content;session.systemWritable=current.writable
+                                        session.systemFingerprint=current.fileFingerprint.orEmpty();session.applyContent=content;session.applyRestore=true
+                                        session.applyDiff=diff;session.applyConfirm=true;session.error=""
+                                    }.onFailure{notifyHostFailure(container,session,messageFor(container,it)){persist()}}
                                     persist()
                                 }
                             }
@@ -582,7 +576,7 @@ fun HostScreen(container: AppContainer, detached: Boolean) {
                 Modifier.width(640.dp).height(480.dp).mooDialogSurface().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(container.t("host.confirmApply"), color = colors.textPrimary)
+                Text(container.t(if(session.applyRestore)"host.confirmRestore" else "host.confirmApply"), color = colors.textPrimary)
                 Text(session.systemPath, color = colors.textSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                 Text(container.t("host.diff"), color = colors.textSecondary, fontSize = 12.sp)
                 SelectionContainer(Modifier.weight(1f).fillMaxWidth().border(1.dp, colors.border, RoundedCornerShape(8.dp)).padding(8.dp).verticalScroll(rememberScrollState())) {
@@ -594,10 +588,12 @@ fun HostScreen(container: AppContainer, detached: Boolean) {
                         prominent = true,
                         enabled = HostWiringPresentation.canConfirmApply(session.applying),
                         onClick = {
+                        val reviewed=session.applyContent;val fingerprint=session.systemFingerprint;val restoring=session.applyRestore
+                        if(fingerprint.isBlank())return@MooButton
                         session.applying = true
                         persist()
                         scope.launch(Dispatchers.IO) {
-                            val result = HostWiringPresentation.runApply(config, session.content, session.systemFingerprint)
+                            val result = HostWiringPresentation.runApply(config, reviewed, fingerprint,restoring)
                             withContext(Dispatchers.Main) {
                                 session.applying = false
                                 session.applyConfirm = false
@@ -610,16 +606,16 @@ fun HostScreen(container: AppContainer, detached: Boolean) {
                                     session.systemFingerprint = it.system.fingerprint
                                     session.lastBackup = it.backupPath.orEmpty()
                                     session.applyDiff = it.diff
-                                    val appliedNotice = if (it.dnsFlushed) container.t("host.applied") else container.t("host.appliedNoDns")
+                                    val appliedNotice = if(restoring)container.t("host.restored") else if (it.dnsFlushed) container.t("host.applied") else container.t("host.appliedNoDns")
                                     session.notice = appliedNotice
                                     container.toastSuccess(appliedNotice)
                                     session.error = ""
                                     container.history.save(
                                         ToolId.Host.id,
                                         HostHistoryMetadata.OPERATION_APPLY,
-                                        session.name.ifBlank { it.system.path },
-                                        session.content.take(4_000),
-                                        it.system.path,
+                                        if(restoring)container.t("host.restored") else container.t("host.applied"),
+                                        "",
+                                        "",
                                         HostHistoryMetadata.encodeApplyBackup(it.backupPath.orEmpty()),
                                     )
                                     }

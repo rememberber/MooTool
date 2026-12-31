@@ -1,0 +1,12 @@
+{
+  "implementor": "Eclipse Adoptium",
+  "semanticVersion": "21.0.13.1+2",
+  "sourceRepository": "https://github.com/adoptium/jdk21u.git",
+  "sourceCommit": "8799347eca78",
+  "buildRepository": "https://github.com/adoptium/temurin-build.git",
+  "buildCommit": "8d9fd6fa96e5066571a13823b07c2934e5958d8b",
+  "archive": "OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+  "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz",
+  "sha256": "427e3eaec042f61c93258b5a42c86f3ddbad45a2ba95132dd4a3e3c07414bc8c",
+  "status": "official release metadata verified; corresponding-source distribution arrangement still required before public release"
+}

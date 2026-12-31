@@ -5,6 +5,8 @@ import com.rememberber.mootool.next.compose.sessions.DiffSession
 
 object DiffHistoryRestore {
     fun apply(session: DiffSession, item: HistoryRecord) {
+        session.cancelCompare()
+        session.importGeneration++
         val meta = DiffHistoryMetadata.decode(item.options, session.highlightMode)
         session.ignoreWhitespace = meta.ignoreWhitespace
         session.highlightMode = meta.highlightMode

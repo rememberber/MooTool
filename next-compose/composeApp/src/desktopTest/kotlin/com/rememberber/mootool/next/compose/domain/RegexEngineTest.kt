@@ -64,19 +64,38 @@ class RegexEngineTest {
 
 class RegexWorkerClientTest {
     @Test
-    fun workerMatchesAndKillsCatastrophicBacktracking() {
+    fun workerMatchesAndRejectsInvalidPatterns() {
         val client = RegexWorkerClient(timeoutMs = 3_000)
         val ok = client.match("(moo)(\\d+)", "moo1 moo22", RegexOptions(global = true))
         assertTrue(ok.ok, "worker failed: code=${ok.code} error=${ok.error}")
         assertEquals(2, ok.matches.size)
         assertEquals(RegexEngine.ENGINE_NAME, ok.engine)
-        val started = System.currentTimeMillis()
-        val timedOut = client.match("(.*a){28}", "a".repeat(28), RegexOptions())
-        val elapsed = System.currentTimeMillis() - started
-        assertEquals("timeout", timedOut.code)
-        assertTrue(elapsed < 8_000, "worker was not killed in time: ${elapsed}ms")
         val invalid = RegexWorkerClient(timeoutMs = 5_000).match("(", "a", RegexOptions())
         assertEquals("invalid", invalid.code)
         assertTrue(!invalid.ok)
+    }
+
+    @Test
+    fun enforcesDeadlineEvenWhenWorkerNeverReadsInput() {
+        val client = RegexWorkerClient(timeoutMs = 700, workerClass = HangingRegexFixture::class.java.name)
+        val started = System.nanoTime()
+        val response = client.match("a", "a".repeat(350_000), RegexOptions())
+        assertEquals("timeout", response.code)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 4_000)
+    }
+
+    @Test
+    fun drainsOutputLargerThanPipeBufferAndRejectsOversizedInput() {
+        val client = RegexWorkerClient(timeoutMs = 5_000)
+        val result = client.match("(a+)", ("a".repeat(100) + " ").repeat(2_000), RegexOptions())
+        assertTrue(result.ok, result.code)
+        assertEquals(2_000, result.matches.size)
+        assertEquals("limit", client.match("a", "a".repeat(1_000_001), RegexOptions()).code)
+    }
+}
+
+object HangingRegexFixture {
+    @JvmStatic fun main(args: Array<String>) {
+        Thread.sleep(30_000)
     }
 }

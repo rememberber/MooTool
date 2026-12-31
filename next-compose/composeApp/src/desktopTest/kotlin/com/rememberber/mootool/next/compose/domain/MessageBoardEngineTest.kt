@@ -12,6 +12,7 @@ class MessageBoardEngineTest {
         assertEquals("a".repeat(80), MessageBoardEngine.clip("a".repeat(90)))
         assertEquals(80, MessageBoardEngine.clip("你".repeat(90)).length)
         assertEquals(2, MessageBoardEngine.clip("😀").length)
+        assertEquals("a".repeat(79),MessageBoardEngine.clip("a".repeat(79)+"😀"))
     }
 
     @Test

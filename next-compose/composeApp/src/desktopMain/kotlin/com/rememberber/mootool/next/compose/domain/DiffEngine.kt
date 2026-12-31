@@ -46,7 +46,8 @@ data class DiffResult(
     val unifiedView: UnifiedDiffView,
     val added: Int,
     val removed: Int,
-    val changed: Int
+    val changed: Int,
+    val limitedDetail: Boolean = false
 )
 
 private data class PatchDelta<T>(
@@ -58,12 +59,30 @@ private data class PatchDelta<T>(
 )
 
 object DiffEngine {
+    const val MAX_INPUT_CHARS = 4_194_304
+    private const val MAX_LINES = 60_000
+    private const val MAX_WORK = 8_000_000L
+    private const val MAX_CHARACTER_DETAIL = 16_384
+    private class Budget {
+        var remaining = MAX_WORK
+        var limited = false
+        fun allow(cost: Long): Boolean {
+            if (cost > remaining) { limited = true; return false }
+            remaining -= cost
+            return true
+        }
+    }
+    private data class CharacterPatch(val type: DiffSegmentType, val leftStart: Int, val leftLength: Int, val rightStart: Int, val rightLength: Int)
+
     fun compare(left: String, right: String, ignoreWhitespace: Boolean): DiffResult {
+        require(left.length <= MAX_INPUT_CHARS && right.length <= MAX_INPUT_CHARS) { "Diff input exceeds $MAX_INPUT_CHARS characters per pane" }
+        val budget = Budget()
         val leftLines = splitLines(left)
         val rightLines = splitLines(right)
-        val patch = buildPatch(leftLines, rightLines)
-        val segments = buildUiSegments(left, right, patch, ignoreWhitespace)
-        val unifiedView = buildUnifiedView(patch, leftLines, ignoreWhitespace)
+        require(leftLines.size <= MAX_LINES && rightLines.size <= MAX_LINES) { "Diff input exceeds $MAX_LINES lines per pane" }
+        val patch = buildPatch(leftLines, rightLines, budget)
+        val segments = buildUiSegments(left, right, patch, ignoreWhitespace, budget)
+        val unifiedView = buildUnifiedView(patch, leftLines, ignoreWhitespace, budget)
         var added = 0
         var removed = 0
         var changed = 0
@@ -79,20 +98,52 @@ object DiffEngine {
                 }
             }
         }
-        return DiffResult(left, right, segments, unifiedView.text, unifiedView, added, removed, changed)
+        return DiffResult(left, right, segments, unifiedView.text, unifiedView, added, removed, changed, budget.limited)
     }
 
     internal fun splitLines(text: String): List<String> =
         text.split(Regex("\\r\\n|[\\n\\u000B\\u000C\\r\\u0085\\u2028\\u2029]"))
 
-    private fun <T> buildPatch(source: List<T>, target: List<T>): List<PatchDelta<T>> {
-        return DiffUtils.diff(source, target).deltas.map { delta ->
+    private fun <T> buildPatch(source: List<T>, target: List<T>, budget: Budget): List<PatchDelta<T>> {
+        var prefix = 0
+        while (prefix < minOf(source.size, target.size) && source[prefix] == target[prefix]) prefix++
+        var suffix = 0
+        while (suffix < minOf(source.size, target.size) - prefix && source[source.lastIndex-suffix] == target[target.lastIndex-suffix]) suffix++
+        val before = source.subList(prefix, source.size - suffix)
+        val after = target.subList(prefix, target.size - suffix)
+        if (before.isEmpty() && after.isEmpty()) return emptyList()
+        if (before.isEmpty() || after.isEmpty() || !budget.allow(before.size.toLong() * after.size)) {
+            // Coarse replacement is still an exact transformation; only minimal edit detail is limited.
+            val type = if (before.isEmpty()) DiffSegmentType.Insert else if (after.isEmpty()) DiffSegmentType.Delete else DiffSegmentType.Change
+            return listOf(PatchDelta(type, prefix, prefix, before, after))
+        }
+        return DiffUtils.diff(before, after).deltas.map { delta ->
             val type = when (delta.type) {
                 DeltaType.INSERT -> DiffSegmentType.Insert
                 DeltaType.DELETE -> DiffSegmentType.Delete
                 else -> DiffSegmentType.Change
             }
-            PatchDelta(type, delta.source.position, delta.target.position, delta.source.lines, delta.target.lines)
+            PatchDelta(type, prefix + delta.source.position, prefix + delta.target.position, delta.source.lines, delta.target.lines)
+        }
+    }
+
+    private fun characterPatch(left: String, right: String, budget: Budget): List<CharacterPatch> {
+        if (left == right) return emptyList()
+        if (left.length > MAX_CHARACTER_DETAIL || right.length > MAX_CHARACTER_DETAIL) {
+            budget.limited = true
+            // Use complete UTF-16 ranges; never split a supplementary codepoint.
+            val type = if (left.isEmpty()) DiffSegmentType.Insert else if (right.isEmpty()) DiffSegmentType.Delete else DiffSegmentType.Change
+            return listOf(CharacterPatch(type, 0, left.length, 0, right.length))
+        }
+        val a = left.codePoints().toArray().toList()
+        val b = right.codePoints().toArray().toList()
+        fun offsets(values: List<Int>): IntArray = IntArray(values.size + 1).also { out ->
+            values.forEachIndexed { index, code -> out[index+1] = out[index] + Character.charCount(code) }
+        }
+        val ao = offsets(a); val bo = offsets(b)
+        return buildPatch(a, b, budget).map { delta ->
+            val ls = ao[delta.sourcePosition]; val rs = bo[delta.targetPosition]
+            CharacterPatch(delta.type, ls, ao[delta.sourcePosition+delta.source.size]-ls, rs, bo[delta.targetPosition+delta.target.size]-rs)
         }
     }
 
@@ -100,7 +151,8 @@ object DiffEngine {
         left: String,
         right: String,
         patch: List<PatchDelta<String>>,
-        ignoreWhitespace: Boolean
+        ignoreWhitespace: Boolean,
+        budget: Budget
     ): List<DiffSegment> {
         val leftLineStarts = computeLineStartOffsets(left)
         val rightLineStarts = computeLineStartOffsets(right)
@@ -124,13 +176,13 @@ object DiffEngine {
                         val rightLine = delta.target[index]
                         val leftLineStart = safeLineStart(leftLineStarts, delta.sourcePosition + index)
                         val rightLineStart = safeLineStart(rightLineStarts, delta.targetPosition + index)
-                        for (characterDelta in buildPatch(leftLine.toList(), rightLine.toList())) {
-                            val leftStart = leftLineStart + characterDelta.sourcePosition
-                            val leftEnd = leftStart + characterDelta.source.size
-                            val rightStart = rightLineStart + characterDelta.targetPosition
-                            val rightEnd = rightStart + characterDelta.target.size
-                            val before = safeSlice(leftLine, characterDelta.sourcePosition, characterDelta.source.size)
-                            val after = safeSlice(rightLine, characterDelta.targetPosition, characterDelta.target.size)
+                        for (characterDelta in characterPatch(leftLine, rightLine, budget)) {
+                            val leftStart = leftLineStart + characterDelta.leftStart
+                            val leftEnd = leftStart + characterDelta.leftLength
+                            val rightStart = rightLineStart + characterDelta.rightStart
+                            val rightEnd = rightStart + characterDelta.rightLength
+                            val before = safeSlice(leftLine, characterDelta.leftStart, characterDelta.leftLength)
+                            val after = safeSlice(rightLine, characterDelta.rightStart, characterDelta.rightLength)
                             when (characterDelta.type) {
                                 DiffSegmentType.Delete -> if (!ignoreWhitespace || !isAllWhitespace(before)) {
                                     segments += DiffSegment(DiffSegmentType.Delete, leftStart, leftEnd, -1, -1, false)
@@ -165,7 +217,8 @@ object DiffEngine {
     private fun buildUnifiedView(
         patch: List<PatchDelta<String>>,
         originalLines: List<String>,
-        ignoreWhitespace: Boolean
+        ignoreWhitespace: Boolean,
+        budget: Budget
     ): UnifiedDiffView {
         val lines = generateUnifiedDiffLines(originalLines, patch, 3)
         val text = lines.joinToString("\n")
@@ -179,7 +232,7 @@ object DiffEngine {
         val addedTexts = ArrayList<String>()
 
         fun flushCharacterSpans() {
-            characterEventCount += addIntralineSpans(deletedStarts, deletedTexts, addedStarts, addedTexts, characterSpans, ignoreWhitespace)
+            characterEventCount += addIntralineSpans(deletedStarts, deletedTexts, addedStarts, addedTexts, characterSpans, ignoreWhitespace, budget)
             deletedStarts.clear()
             deletedTexts.clear()
             addedStarts.clear()
@@ -194,7 +247,7 @@ object DiffEngine {
                     flushCharacterSpans()
                     lineSpans += UnifiedSpan(lineStart, lineEnd, UnifiedSpanType.HunkLine)
                 }
-                line.startsWith("---") || line.startsWith("+++") -> {
+                index < 2 && (line.startsWith("---") || line.startsWith("+++")) -> {
                     lineSpans += UnifiedSpan(lineStart, lineEnd, UnifiedSpanType.HeaderLine)
                 }
                 line.startsWith("+") -> {
@@ -298,7 +351,8 @@ object DiffEngine {
         addedStarts: List<Int>,
         addedTexts: List<String>,
         output: MutableList<UnifiedSpan>,
-        ignoreWhitespace: Boolean
+        ignoreWhitespace: Boolean,
+        budget: Budget
     ): Int {
         var events = 0
         val pairs = minOf(deletedTexts.size, addedTexts.size)
@@ -307,25 +361,25 @@ object DiffEngine {
             val after = addedTexts[index]
             val beforeBase = deletedStarts[index] + 1
             val afterBase = addedStarts[index] + 1
-            for (delta in buildPatch(before.toList(), after.toList())) {
-                val beforeText = safeSlice(before, delta.sourcePosition, delta.source.size)
-                val afterText = safeSlice(after, delta.targetPosition, delta.target.size)
+            for (delta in characterPatch(before, after, budget)) {
+                val beforeText = safeSlice(before, delta.leftStart, delta.leftLength)
+                val afterText = safeSlice(after, delta.rightStart, delta.rightLength)
                 when (delta.type) {
                     DiffSegmentType.Delete -> {
                         if (ignoreWhitespace && isAllWhitespace(beforeText)) continue
-                        output += UnifiedSpan(beforeBase + delta.sourcePosition, beforeBase + delta.sourcePosition + delta.source.size, UnifiedSpanType.DeleteCharacter)
+                        output += UnifiedSpan(beforeBase + delta.leftStart, beforeBase + delta.leftStart + delta.leftLength, UnifiedSpanType.DeleteCharacter)
                     }
                     DiffSegmentType.Insert -> {
                         if (ignoreWhitespace && isAllWhitespace(afterText)) continue
-                        output += UnifiedSpan(afterBase + delta.targetPosition, afterBase + delta.targetPosition + delta.target.size, UnifiedSpanType.AddCharacter)
+                        output += UnifiedSpan(afterBase + delta.rightStart, afterBase + delta.rightStart + delta.rightLength, UnifiedSpanType.AddCharacter)
                     }
                     DiffSegmentType.Change -> {
                         if (ignoreWhitespace && equalsIgnoringWhitespace(beforeText, afterText)) continue
                         if (beforeText.isNotEmpty()) {
-                            output += UnifiedSpan(beforeBase + delta.sourcePosition, beforeBase + delta.sourcePosition + delta.source.size, UnifiedSpanType.ChangeCharacter)
+                            output += UnifiedSpan(beforeBase + delta.leftStart, beforeBase + delta.leftStart + delta.leftLength, UnifiedSpanType.ChangeCharacter)
                         }
                         if (afterText.isNotEmpty()) {
-                            output += UnifiedSpan(afterBase + delta.targetPosition, afterBase + delta.targetPosition + delta.target.size, UnifiedSpanType.ChangeCharacter)
+                            output += UnifiedSpan(afterBase + delta.rightStart, afterBase + delta.rightStart + delta.rightLength, UnifiedSpanType.ChangeCharacter)
                         }
                     }
                 }

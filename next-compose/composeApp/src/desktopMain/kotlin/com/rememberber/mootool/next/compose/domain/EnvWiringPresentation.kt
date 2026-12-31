@@ -50,16 +50,20 @@ object EnvWiringPresentation {
         snapshot: EnvSnapshot,
         scope: EnvPersistScope,
         key: String,
-        value: String?,
-    ): String = EnvEngine.previewDiff(snapshot, scope, key, value)
+        value: String?, reveal: Boolean = true,
+    ): String = EnvEngine.previewDiff(snapshot, scope, key, value,reveal)
 
     sealed interface ExportOutcome {
         data object Success : ExportOutcome
         data class Failure(val error: Throwable) : ExportOutcome
     }
 
-    fun runWriteExport(file: File, snapshot: EnvSnapshot): ExportOutcome =
-        runCatching { file.writeText(EnvEngine.formatExport(snapshot), StandardCharsets.UTF_8) }.fold(
+    fun runWriteExport(file: File, snapshot: EnvSnapshot, reveal: Boolean = false): ExportOutcome =
+        runCatching {
+            val path=file.toPath().toAbsolutePath(); val current=ReviewedLocalFile.read(path,4*1024*1024)
+            if(current.exists)throw java.nio.file.FileAlreadyExistsException(path.toString())
+            ReviewedLocalFile.replace(path,current,EnvEngine.formatExport(snapshot,reveal),4*1024*1024,true)
+        }.fold(
             onSuccess = { ExportOutcome.Success },
             onFailure = { ExportOutcome.Failure(it) },
         )

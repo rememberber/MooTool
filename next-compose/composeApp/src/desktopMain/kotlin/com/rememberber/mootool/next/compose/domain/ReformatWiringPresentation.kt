@@ -1,7 +1,12 @@
 package com.rememberber.mootool.next.compose.domain
 
 import java.io.File
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardOpenOption
+import java.nio.channels.FileChannel
 
 /** F03 格式化：引擎调用、另存默认名与 UI 守卫（对齐 `ReformatScreen`）。 */
 object ReformatWiringPresentation {
@@ -71,11 +76,19 @@ object ReformatWiringPresentation {
         data class Failure(val error: Throwable) : ReadSourceOutcome
     }
 
+    private const val MAX_INPUT_BYTES = 4 * ReformatEngine.MAX_INPUT_CHARS
+
     fun runReadSourceFile(file: File): ReadSourceOutcome =
         runCatching {
+            val path = file.toPath()
+            require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { "A regular UTF-8 file is required" }
+            val bytes = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(MAX_INPUT_BYTES + 1) }
+            require(bytes.size <= MAX_INPUT_BYTES) { "File exceeds $MAX_INPUT_BYTES bytes" }
+            val content = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+            require(content.length <= ReformatEngine.MAX_INPUT_CHARS) { "Input exceeds ${ReformatEngine.MAX_INPUT_CHARS} characters" }
             ReadSourceOutcome.Success(
                 fileName = file.name,
-                content = file.readText(StandardCharsets.UTF_8),
+                content = content,
                 inferredType = inferTypeFromFileName(file.name),
             )
         }.getOrElse { ReadSourceOutcome.Failure(it) }
@@ -97,7 +110,25 @@ object ReformatWiringPresentation {
     }
 
     fun runWriteResult(file: File, content: String): WriteResultOutcome =
-        runCatching { file.writeText(content, StandardCharsets.UTF_8) }.fold(
+        runCatching {
+            require(content.length <= ReformatEngine.MAX_OUTPUT_CHARS) { "Result exceeds safe size limit" }
+            val requested = file.toPath().toAbsolutePath().normalize()
+            val parent = requested.parent.toRealPath()
+            val target = parent.resolve(requested.fileName)
+            require(!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) { "Destination exists; choose a new filename" }
+            val staged = Files.createTempFile(parent, ".mootool-format-", ".tmp")
+            try {
+                val bytes = StandardCharsets.UTF_8.newEncoder().encode(java.nio.CharBuffer.wrap(content))
+                FileChannel.open(staged, StandardOpenOption.WRITE).use { channel ->
+                    while (bytes.hasRemaining()) channel.write(bytes)
+                    channel.force(true)
+                }
+                // Atomic, exclusive publication; never overwrite a source, symlink or raced destination.
+                Files.createLink(target, staged)
+            } finally {
+                Files.deleteIfExists(staged)
+            }
+        }.fold(
             onSuccess = { WriteResultOutcome.Success },
             onFailure = { WriteResultOutcome.Failure(it) },
         )

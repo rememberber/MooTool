@@ -65,7 +65,7 @@ enum class AppLanguage(val code: String) {
 
 enum class ThemePreference { System, Light, Dark }
 
-enum class InterfaceStyle { Modern, Quiet, Hero, Smartisan, MiuiV5, Claude }
+enum class InterfaceStyle { Precision, Modern, Quiet, Hero, Smartisan, MiuiV5, Claude }
 
 enum class CloseBehavior { Ask, Hide, Quit }
 

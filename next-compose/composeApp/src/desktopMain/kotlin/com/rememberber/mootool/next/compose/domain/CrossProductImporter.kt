@@ -554,7 +554,7 @@ object CrossProductImporter {
     }
 
     private fun readSqliteNotes(database: Path, warnings: MutableList<String>): List<ImportedSqliteNote> {
-        return withCopiedSqlite(database, warnings) { connection ->
+        return withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_quick_note")) return@withCopiedSqlite emptyList()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT * FROM t_quick_note ORDER BY id").use { rows ->
@@ -604,7 +604,7 @@ object CrossProductImporter {
     }
 
     private fun readSqliteHttpCollections(database: Path, warnings: MutableList<String>): List<ImportedHttpCollection> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_msg_http")) return@withCopiedSqlite emptyList()
             val sql = "SELECT * FROM t_msg_http ORDER BY id LIMIT $SQLITE_ROW_LIMIT"
             connection.createStatement().use { statement ->
@@ -647,7 +647,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteHttpHistory(database: Path, warnings: MutableList<String>): List<ImportedLegacyHistory> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_http_request_history")) return@withCopiedSqlite emptyList()
             val sql = "SELECT * FROM t_http_request_history ORDER BY id DESC LIMIT $SQLITE_ROW_LIMIT"
             connection.createStatement().use { statement ->
@@ -677,7 +677,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteHostProfiles(database: Path, warnings: MutableList<String>): List<HostProfile> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_host")) return@withCopiedSqlite emptyList()
             val sql = "SELECT * FROM t_host ORDER BY id LIMIT $SQLITE_ROW_LIMIT"
             connection.createStatement().use { statement ->
@@ -702,7 +702,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteTranslationWords(database: Path, warnings: MutableList<String>): List<TranslationWord> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_translation_word")) return@withCopiedSqlite emptyList()
             val sql = "SELECT * FROM t_translation_word ORDER BY id LIMIT $SQLITE_ROW_LIMIT"
             connection.createStatement().use { statement ->
@@ -734,7 +734,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteTranslationHistory(database: Path, warnings: MutableList<String>): List<TranslationHistoryItem> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_translation_history")) return@withCopiedSqlite emptyList()
             val sql = "SELECT * FROM t_translation_history ORDER BY id DESC LIMIT $SQLITE_ROW_LIMIT"
             connection.createStatement().use { statement ->
@@ -764,7 +764,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteFuncHistory(database: Path, warnings: MutableList<String>): List<ImportedLegacyHistory> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_func_history")) return@withCopiedSqlite emptyList()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT * FROM t_func_history ORDER BY id").use { rows ->
@@ -792,7 +792,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteToolDrafts(database: Path, warnings: MutableList<String>): List<ImportedLegacyHistory> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_func_content")) return@withCopiedSqlite emptyList()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT * FROM t_func_content ORDER BY id").use { rows ->
@@ -821,7 +821,7 @@ object CrossProductImporter {
         }
 
     private fun readSqliteQrHistory(database: Path, warnings: MutableList<String>): List<ImportedLegacyHistory> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_qr_code")) return@withCopiedSqlite emptyList()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT * FROM t_qr_code ORDER BY id").use { rows ->
@@ -856,7 +856,7 @@ object CrossProductImporter {
         listTable: String,
         map: (name: String, value: String, group: String) -> T
     ): List<T> {
-        return withCopiedSqlite(database, warnings) { connection ->
+        return withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, itemTable)) return@withCopiedSqlite emptyList()
             val hasList = tableExists(connection, listTable)
             val sql = if (hasList) {
@@ -894,7 +894,7 @@ object CrossProductImporter {
         sourceRoot: Path,
         legacyElectronFingerprint: String?,
         warnings: MutableList<String>
-    ): Boolean = withCopiedSqlite(database, warnings) { connection ->
+    ): Boolean = withCopiedSqlite(database, warnings, false) { connection ->
         if (!tableExists(connection, "t_next_migration_run")) return@withCopiedSqlite false
         val normalizedRoot = sourceRoot.toAbsolutePath().normalize().pathString
         connection.createStatement().use { statement ->
@@ -922,7 +922,7 @@ object CrossProductImporter {
     }
 
     private fun readElectronMigrationDedupeKeys(database: Path, warnings: MutableList<String>): Set<String> =
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, emptySet()) { connection ->
             if (!tableExists(connection, "t_next_migration_row")) return@withCopiedSqlite emptySet()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT source_table, source_id FROM t_next_migration_row").use { rows ->
@@ -945,7 +945,7 @@ object CrossProductImporter {
         warnings: MutableList<String>
     ) {
         val normalizedRoot = Path.of(sourceRoot).toAbsolutePath().normalize().pathString
-        withCopiedSqlite(database, warnings) { connection ->
+        withCopiedSqlite(database, warnings, Unit) { connection ->
             if (!tableExists(connection, "t_next_migration_row")) return@withCopiedSqlite Unit
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT source_path, source_table, source_id FROM t_next_migration_row").use { rows ->
@@ -969,7 +969,7 @@ object CrossProductImporter {
     }
 
     private fun readSqliteJson(database: Path, warnings: MutableList<String>): List<ImportedSqliteJson> {
-        return withCopiedSqlite(database, warnings) { connection ->
+        return withCopiedSqlite(database, warnings, emptyList()) { connection ->
             if (!tableExists(connection, "t_json_beauty")) return@withCopiedSqlite emptyList()
             connection.createStatement().use { statement ->
                 statement.executeQuery("SELECT * FROM t_json_beauty ORDER BY id").use { rows ->
@@ -987,7 +987,7 @@ object CrossProductImporter {
         }
     }
 
-    private fun <T> withCopiedSqlite(database: Path, warnings: MutableList<String>, block: (java.sql.Connection) -> T): T {
+    private fun <T> withCopiedSqlite(database: Path, warnings: MutableList<String>, fallback: T, block: (java.sql.Connection) -> T): T {
         val copy = Files.createTempFile("mootool-compose-import-", ".sqlite")
         return try {
             Files.copy(database, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
@@ -997,8 +997,7 @@ object CrossProductImporter {
             }
         } catch (error: Exception) {
             warnings += "SQLite source could not be read: ${error.message}"
-            @Suppress("UNCHECKED_CAST")
-            emptyList<Any>() as T
+            fallback
         } finally {
             Files.deleteIfExists(copy)
         }

@@ -113,7 +113,7 @@ fun Sidebar(container: AppContainer, collapsed: Boolean, onToggle: () -> Unit) {
                 glyph = if (collapsed) "»" else "«",
                 onClick = onToggle
             )
-            SidebarGhost(
+            if (colors.styleId != "precision") SidebarGhost(
                 label = searchTooltip(container.t("app.nav.search")),
                 glyph = "⌕",
                 onClick = { container.setSearchOpen(true) }
@@ -127,6 +127,10 @@ fun Sidebar(container: AppContainer, collapsed: Boolean, onToggle: () -> Unit) {
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 NavItem(container, ToolId.Mootool, collapsed, active == ToolId.Mootool && !container.showSettings.value)
+                if(colors.styleId == "precision" && settings.workspace.favoriteToolIds.isNotEmpty()) {
+                    GroupLabel(container.t("precision.favorites"),collapsed,compactNav)
+                    settings.workspace.favoriteToolIds.mapNotNull(ToolId::fromId).filter{it.id !in hidden}.forEach{id->NavItem(container,id,collapsed,active==id&&!container.showSettings.value)}
+                }
                 if (settings.layout.showRecent && settings.workspace.recentToolIds.isNotEmpty()) {
                     NavigationToolGroup(showSeparators, navigationStyle, compactNav) {
                         if (WorkbenchNavPresentation.showNavigationGroupLabel(navigationStyle, showSeparators, customGroup = false)) {
@@ -193,7 +197,7 @@ fun Sidebar(container: AppContainer, collapsed: Boolean, onToggle: () -> Unit) {
         }
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             LanguageRow(container, collapsed)
-            if (collapsed) {
+            if (colors.styleId != "precision") if (collapsed) {
                 MooTooltip(container.t("app.nav.settings"), enabled = true) {
                     MooButton(container.t("app.nav.settings"), dense = compactNav, onClick = { container.openSettings(true) })
                 }
@@ -366,7 +370,7 @@ private fun NavItem(container: AppContainer, id: ToolId, collapsed: Boolean, sel
                 label,
                 color = if (selected) colors.navSelectedContent() else colors.textPrimary,
                 fontSize = navFontSize,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else if(colors.styleId=="precision") FontWeight.Normal else FontWeight.Medium,
                 modifier = Modifier.weight(1f)
             )
         } else {

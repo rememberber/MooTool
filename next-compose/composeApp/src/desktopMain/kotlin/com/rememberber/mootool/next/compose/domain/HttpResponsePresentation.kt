@@ -64,13 +64,13 @@ object HttpResponsePresentation {
     }
 
     fun runWriteResponseText(file: File, text: String): WriteExportOutcome =
-        runCatching { file.writeText(text, StandardCharsets.UTF_8) }.fold(
+        runCatching { ReviewedLocalFile.publishNewBytes(file.toPath(),text.toByteArray(StandardCharsets.UTF_8),HttpEngine.MAX_RESPONSE_BYTES) }.fold(
             onSuccess = { WriteExportOutcome.Success },
             onFailure = { WriteExportOutcome.Failure(it) },
         )
 
     fun runWriteResponseBytes(file: File, bytes: ByteArray): WriteExportOutcome =
-        runCatching { file.writeBytes(bytes) }.fold(
+        runCatching { ReviewedLocalFile.publishNewBytes(file.toPath(),bytes,HttpEngine.MAX_RESPONSE_BYTES) }.fold(
             onSuccess = { WriteExportOutcome.Success },
             onFailure = { WriteExportOutcome.Failure(it) },
         )

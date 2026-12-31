@@ -17,8 +17,3 @@ object ProductIdentity {
     const val VERSION: String = BuildConfig.VERSION
     const val SCHEMA_VERSION: Int = BuildConfig.SCHEMA_VERSION
 }
-
-object BuildConfig {
-    const val VERSION: String = "0.1.0"
-    const val SCHEMA_VERSION: Int = 1
-}

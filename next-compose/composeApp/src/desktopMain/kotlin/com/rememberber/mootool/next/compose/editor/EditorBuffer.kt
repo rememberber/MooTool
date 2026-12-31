@@ -1,5 +1,8 @@
 package com.rememberber.mootool.next.compose.editor
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import java.util.ArrayDeque
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
@@ -13,6 +16,7 @@ import com.rememberber.mootool.next.compose.domain.GitDiffDecoration
 import com.rememberber.mootool.next.compose.ui.theme.EditorPalette
 import com.rememberber.mootool.next.compose.ui.theme.toAwtColor
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea
+import org.fife.ui.rsyntaxtextarea.RSyntaxDocument
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants
 import org.fife.ui.rsyntaxtextarea.SyntaxScheme
 import org.fife.ui.rsyntaxtextarea.TokenTypes
@@ -26,11 +30,33 @@ data class EditorSnapshot(
     val revision: Long
 )
 
+/** RSTA emits a zero-length synthetic CHANGE after finding an unchanged
+ * last-token type, before its real INSERT. Whole unwrapped single-line loads
+ * already invalidate the complete view via INSERT. Skip only that redundant
+ * notification inside this tightly scoped programmatic operation; tokenization,
+ * actual document events, user edits and undo/redo remain untouched. */
+internal class WholeLineLoadDocument : RSyntaxDocument(SyntaxConstants.SYNTAX_STYLE_NONE) {
+    private var wholeLoad = false
+
+    fun <T> loadWholeLine(block: () -> T): T {
+        check(!wholeLoad)
+        wholeLoad = true
+        return try { block() } finally { wholeLoad = false }
+    }
+
+    override fun fireChangedUpdate(event: DocumentEvent) {
+        if (wholeLoad && event.type == DocumentEvent.EventType.CHANGE &&
+            event.offset == 0 && event.length == 0 && length > 0 &&
+            defaultRootElement.elementCount == 1) return
+        super.fireChangedUpdate(event)
+    }
+}
+
 class EditorBuffer(
     initial: String = "",
     var syntax: String = SyntaxConstants.SYNTAX_STYLE_JSON
 ) {
-    val area: RSyntaxTextArea = RSyntaxTextArea(initial).apply {
+    val area: RSyntaxTextArea = RSyntaxTextArea(WholeLineLoadDocument(), initial, 0, 0).apply {
         syntaxEditingStyle = syntax
         isCodeFoldingEnabled = true
         tabSize = 2
@@ -42,7 +68,7 @@ class EditorBuffer(
     val scrollPane: RTextScrollPane = RTextScrollPane(area, true)
     val undoManager: UndoManager = UndoManager().apply { limit = 400 }
     val columnEdits: ColumnEditBinder
-    var revision: Long = 0
+    var revision: Long by mutableLongStateOf(0L)
         private set
     var dirty: Boolean = false
         private set
@@ -51,6 +77,16 @@ class EditorBuffer(
     private val diffHighlights = mutableListOf<Any>()
     private var suppressUserDocumentChange = 0
     private var lastLineWrap: Boolean? = null
+    // Compose may update the Swing host even when its resolved theme has not
+    // changed. RSTA rebuilds font/token metrics on each syntax-scheme apply,
+    // especially expensive for compact CJK/emoji JSON. Keep the applied value,
+    // never document content, and invalidate on native UI delegate replacement.
+    private data class AppliedTheme(
+        val dark: Boolean, val font: java.awt.Font, val wrap: Boolean,
+        val palette: EditorPalette?, val lineSpacing: Float, val syntax: String
+    )
+    private var lastAppliedTheme: AppliedTheme? = null
+    private var lastAppliedSyntaxScheme: SyntaxScheme? = null
 
     /** 用户直接改文档时触发；[setText] 等批量加载不触发。 */
     var onUserDocumentChange: (() -> Unit)? = null
@@ -66,6 +102,25 @@ class EditorBuffer(
             override fun changedUpdate(e: DocumentEvent) = Unit
         })
         columnEdits = ColumnEditBinder(this)
+        listOf(area, scrollPane, scrollPane.gutter, scrollPane.verticalScrollBar, scrollPane.horizontalScrollBar)
+            .forEach { it.addPropertyChangeListener("UI") { lastAppliedTheme = null } }
+        val menu = java.awt.Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        bindStroke(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_A,menu), ACTION_SELECT_ALL) { area.selectAll() }
+        // The library action routes to the last focused text component. Bind
+        // the actual menu item to this resident editor, including after detach.
+        area.popupMenu?.components?.filterIsInstance<javax.swing.JMenuItem>()
+            ?.firstOrNull { it.action is org.fife.ui.rtextarea.RTextAreaEditorKit.SelectAllAction }
+            ?.let { item ->
+                val label=item.text
+                val shortcut=item.accelerator
+                val mnemonic=item.mnemonic
+                item.action=object:javax.swing.AbstractAction(label) {
+                    override fun actionPerformed(event:java.awt.event.ActionEvent?) { area.selectAll() }
+                }
+                item.actionCommand=ACTION_SELECT_ALL
+                item.accelerator=shortcut
+                item.mnemonic=mnemonic
+            }
     }
 
     val text: String get() = area.text.orEmpty()
@@ -76,7 +131,11 @@ class EditorBuffer(
         try {
             if (!recordUndo) {
                 undoManager.discardAllEdits()
-                area.text = value
+                val doc = area.document as? WholeLineLoadDocument
+                if (doc != null && !area.lineWrap && value.length >= 256 * 1024 &&
+                    '\n' !in value && '\r' !in value) {
+                    doc.loadWholeLine { area.text = value }
+                } else area.text = value
                 undoManager.discardAllEdits()
             } else {
                 atomicDocument {
@@ -110,10 +169,10 @@ class EditorBuffer(
     }
 
     fun select(start: Int, end: Int) {
-        val boundedStart = start.coerceIn(0, text.length)
-        val boundedEnd = end.coerceIn(0, text.length)
-        area.select(boundedStart, boundedEnd)
-        area.caretPosition = boundedEnd
+        val boundedStart = start.coerceIn(0, document.length)
+        val boundedEnd = end.coerceIn(0, document.length)
+        area.caret.setDot(boundedStart)
+        area.caret.moveDot(boundedEnd)
     }
 
     fun canUndo(): Boolean = undoManager.canUndo()
@@ -142,9 +201,11 @@ class EditorBuffer(
     )
 
     fun restoreSelection(start: Int, end: Int, caret: Int) {
-        area.selectionStart = start.coerceIn(0, text.length)
-        area.selectionEnd = end.coerceIn(0, text.length)
-        area.caretPosition = caret.coerceIn(0, text.length)
+        val low=minOf(start,end).coerceIn(0,document.length)
+        val high=maxOf(start,end).coerceIn(0,document.length)
+        if(low==high) area.caret.setDot(caret.coerceIn(0,document.length))
+        else if(caret<=low){area.caret.setDot(high);area.caret.moveDot(low)}
+        else {area.caret.setDot(low);area.caret.moveDot(high)}
     }
 
     fun applyTheme(
@@ -155,8 +216,29 @@ class EditorBuffer(
         palette: EditorPalette? = null,
         lineSpacing: Double = 1.0
     ) {
+        val font = java.awt.Font(fontName, java.awt.Font.PLAIN, fontSize)
+        val spacing = com.rememberber.mootool.next.compose.domain.NoteFrontmatter.clampLineSpacing(lineSpacing).toFloat()
+        val requested = AppliedTheme(dark, font, wrap, palette, spacing, syntax)
+        val fg = palette?.foreground?.toAwtColor() ?: if (dark) java.awt.Color(0xED, 0xED, 0xEE) else java.awt.Color(0x20, 0x21, 0x24)
+        val bg = palette?.background?.toAwtColor() ?: if (dark) java.awt.Color(0x1C, 0x1C, 0x1E) else java.awt.Color.WHITE
+        val line = palette?.currentLine?.toAwtColor() ?: if (dark) java.awt.Color(0x2A, 0x2A, 0x2E) else java.awt.Color(0xF4, 0xF6, 0xFA)
+        val caret = palette?.caret?.toAwtColor() ?: fg
+        val bars = listOf(scrollPane.verticalScrollBar, scrollPane.horizontalScrollBar)
+        val scrollbarMatches = bars.all {
+            val ui = it.ui
+            if (palette?.precision == true) ui is PrecisionScrollBarUI && ui.matches(bg, fg)
+            else ui !is PrecisionScrollBarUI
+        }
+        if (lastAppliedTheme == requested && area.syntaxEditingStyle == syntax &&
+            area.font == font && area.lineWrap == wrap && area.wrapStyleWord == wrap &&
+            area.lineHeightMultiplier == spacing && area.syntaxScheme === lastAppliedSyntaxScheme &&
+            area.foreground == fg && area.background == bg && area.currentLineHighlightColor == line &&
+            area.caretColor == caret && (palette == null || area.selectionColor == palette.selection.toAwtColor()) &&
+            scrollPane.lineNumbersEnabled && scrollPane.background == bg && scrollPane.gutter.background == bg &&
+            scrollPane.gutter.lineNumberColor == fg && scrollPane.viewport.background == bg && scrollbarMatches
+        ) return
         area.syntaxEditingStyle = syntax
-        area.font = java.awt.Font(fontName, java.awt.Font.PLAIN, fontSize)
+        area.font = font
         if (lastLineWrap != null && lastLineWrap != wrap &&
             EditorColumnEditPresentation.clearSelectionOnWrapChange(columnEdits.selection != null)
         ) {
@@ -165,10 +247,6 @@ class EditorBuffer(
         lastLineWrap = wrap
         area.lineWrap = wrap
         area.wrapStyleWord = wrap
-        val fg = palette?.foreground?.toAwtColor() ?: if (dark) java.awt.Color(0xED, 0xED, 0xEE) else java.awt.Color(0x20, 0x21, 0x24)
-        val bg = palette?.background?.toAwtColor() ?: if (dark) java.awt.Color(0x1C, 0x1C, 0x1E) else java.awt.Color.WHITE
-        val line = palette?.currentLine?.toAwtColor() ?: if (dark) java.awt.Color(0x2A, 0x2A, 0x2E) else java.awt.Color(0xF4, 0xF6, 0xFA)
-        val caret = palette?.caret?.toAwtColor() ?: fg
         area.foreground = fg
         area.background = bg
         area.currentLineHighlightColor = line
@@ -181,22 +259,16 @@ class EditorBuffer(
         scrollPane.background = bg
         scrollPane.gutter.background = bg
         scrollPane.gutter.lineNumberColor = fg
-        applyLineSpacing(lineSpacing)
-    }
-
-    private fun applyLineSpacing(spacing: Double) {
-        val multiplier = com.rememberber.mootool.next.compose.domain.NoteFrontmatter.clampLineSpacing(spacing)
-        if (multiplier <= 1.0) return
-        runCatching {
-            val field = org.fife.ui.rsyntaxtextarea.RSyntaxTextArea::class.java.getDeclaredField("lineHeight")
-            field.isAccessible = true
-            val base = area.lineHeight
-            val next = kotlin.math.round(base * multiplier).toInt().coerceAtLeast(base)
-            field.setInt(area, next)
-            area.revalidate()
-            scrollPane.revalidate()
-            area.repaint()
+        scrollPane.viewport.background=bg
+        for(bar in bars){
+            if(palette?.precision==true){val current=bar.ui;if(current !is PrecisionScrollBarUI||!current.matches(bg,fg))bar.setUI(PrecisionScrollBarUI(bg,fg))}
+            else if(bar.ui is PrecisionScrollBarUI)bar.updateUI()
         }
+        // RSyntaxTextArea 4.2 provides a public, wrap-aware multiplier. It is
+        // absolute (not compounded), and resets correctly when returning to 1.0.
+        area.lineHeightMultiplier = spacing
+        lastAppliedSyntaxScheme = area.syntaxScheme
+        lastAppliedTheme = requested
     }
 
     private fun applySyntaxScheme(palette: EditorPalette) {
@@ -236,6 +308,7 @@ class EditorBuffer(
     fun applySyntax(value: String) {
         if (syntax == value && area.syntaxEditingStyle == value) return
         syntax = value
+        lastAppliedTheme = null
         area.syntaxEditingStyle = value
     }
 
@@ -378,6 +451,7 @@ class EditorBuffer(
     }
 
     companion object {
+        const val ACTION_SELECT_ALL = "mootool-select-all"
         const val ACTION_FIND = "mootool-find"
         const val ACTION_FORMAT = "mootool-format"
         const val ACTION_SAVE = "mootool-save"

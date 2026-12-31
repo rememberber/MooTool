@@ -67,6 +67,7 @@ import com.rememberber.mootool.next.compose.domain.VaultGitCheckpointMessages
 import com.rememberber.mootool.next.compose.domain.VaultRevisionMonitor
 import com.rememberber.mootool.next.compose.domain.noteOwnWriteQuickNoteFile
 import com.rememberber.mootool.next.compose.domain.rebaselineAfterLocalCrud
+import com.rememberber.mootool.next.compose.domain.performOwnDelete
 import com.rememberber.mootool.next.compose.domain.VaultSearchIndex
 import com.rememberber.mootool.next.compose.features.git.GitActionButton
 import com.rememberber.mootool.next.compose.features.git.VaultGitDialog
@@ -694,7 +695,7 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                         container.updateSettings { it.copy(vault = it.vault.copy(quickNoteTreeExpandMode = next)) }
                     }
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     MooButton(container.t("quickNote.newNote"), onClick = {
                         openQuickNoteNewNoteDialog(session)
                         refresh()
@@ -705,7 +706,7 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                         refresh()
                     })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     MooButton(container.t("quickNote.openVault"), onClick = { container.openDirectory(vault.root()) })
                     MooButton(container.t("quickNote.refreshVault"), onClick = { container.notifyQuickNoteVaultTreeChanged() })
                 }
@@ -1151,7 +1152,7 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                         MooButton(container.t("quickNote.delete"), danger = true, onClick = {
                             val target = session.dialogTarget.ifBlank { session.currentFile }
                             if (target.isBlank()) return@MooButton
-                            runCatching { vault.delete(target) }
+                            runCatching { monitor.performOwnDelete(target) { vault.delete(target) } }
                                 .onSuccess {
                                     val afterDelete = vaultPathsAfterDelete(target, session.currentFile, session.vaultSelectedPath)
                                     session.currentFile = afterDelete.currentFile
@@ -1167,7 +1168,6 @@ fun QuickNoteScreen(container: AppContainer, detached: Boolean) {
                                     session.error = ""
                                     session.notice = container.t("quickNote.deleted")
                                     container.recordVaultActivity(VaultGitCheckpointMessages.DELETE_QUICK_NOTE_ENTRY)
-                                    monitor.rebaselineAfterLocalCrud()
                                 }
                                 .onFailure { notifyQuickNoteOperationFailure(container, session, it) }
                             refresh()

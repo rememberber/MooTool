@@ -27,7 +27,7 @@ class VaultMcpReadServiceTest {
             val policy = home.resolve("access.json")
             notes.createDirectories()
             jsonVault.createDirectories()
-            policy.writeText("""{"version":1,"notes":"${notes.accessPolicyPath()}","json":"${jsonVault.accessPolicyPath()}"}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.accessPolicyPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonVault.accessPolicyPath().toString())}}""")
             notes.resolve("note.md").writeText(
                 "---\ntitle: 我的笔记\nsyntax: text/markdown\n---\nMooTool fixture 🐮"
             )
@@ -59,7 +59,7 @@ class VaultMcpReadServiceTest {
             val notes = home.resolve("notes")
             notes.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${notes.accessPolicyPath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.accessPolicyPath().toString())},"json":null}""")
             notes.resolve("note.md").writeText("body")
             val tool = VaultMcpTools.call("mootool_notes_read", mapOf("path" to "note.md"), policy)
             assertFalse(tool.isError)
@@ -67,7 +67,7 @@ class VaultMcpReadServiceTest {
             jsonVault.createDirectories()
             jsonVault.resolve("document.json").writeText("""{"value":1}""")
             policy.writeText(
-                """{"version":1,"notes":"${notes.accessPolicyPath()}","json":"${jsonVault.accessPolicyPath()}"}""",
+                """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.accessPolicyPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonVault.accessPolicyPath().toString())}}""",
             )
             assertFalse(
                 VaultMcpTools.call(
@@ -101,7 +101,7 @@ class VaultMcpReadServiceTest {
             val notes = home.resolve("notes")
             notes.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${notes.accessPolicyPath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.accessPolicyPath().toString())},"json":null}""")
             notes.resolve(".gitignore").writeText("private/\nignored.md\n")
             notes.resolve("note.md").writeText("visible")
             notes.resolve("private").createDirectories()
@@ -141,7 +141,7 @@ class VaultMcpReadServiceTest {
             val notes = home.resolve("notes")
             notes.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${notes.accessPolicyPath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notes.accessPolicyPath().toString())},"json":null}""")
             notes.resolve("note.md").writeText("body")
             val service = VaultMcpReadService(policy)
             notes.resolve(".gitignore").writeText("#".repeat(100_001))
@@ -189,7 +189,7 @@ class VaultMcpReadServiceTest {
             val link = home.resolve("notes-link")
             Files.createSymbolicLink(link, vault)
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":"${link.toAbsolutePath()}","json":null}""")
+            policy.writeText("""{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(link.toAbsolutePath().toString())},"json":null}""")
             val service = VaultMcpReadService(policy)
             assertFailsWith<IllegalArgumentException> {
                 service.search(VaultMcpKind.Notes, "", 10, 0)
@@ -206,7 +206,7 @@ class VaultMcpReadServiceTest {
             val jsonVault = home.resolve("json")
             jsonVault.createDirectories()
             val policy = home.resolve("access.json")
-            policy.writeText("""{"version":1,"notes":null,"json":"${jsonVault.accessPolicyPath()}"}""")
+            policy.writeText("""{"version":1,"notes":null,"json":${kotlinx.serialization.json.JsonPrimitive(jsonVault.accessPolicyPath().toString())}}""")
             for (index in 0..3) {
                 jsonVault.resolve("file-$index.json").writeText("""{"index":$index}""")
             }

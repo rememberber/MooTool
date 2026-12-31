@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -126,11 +127,18 @@ import kotlin.io.path.writeText
 fun ImageScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.imageSession() }
     var imageWorkJob by remember { mutableStateOf<Job?>(null) }
+    var loadJob by remember { mutableStateOf<Job?>(null) }
+    var loadVersion by remember { mutableStateOf(0L) }
+    var loading by remember { mutableStateOf(false) }
     fun startImageWork(job: Job?) {
-        imageWorkJob?.cancel()
-        imageWorkJob = job
+        if (job != null) { imageWorkJob?.cancel(); imageWorkJob = job }
     }
     DismissModalOverlaysOnDispose(container, ToolId.Image) {
+        loadVersion++
+        loadJob?.cancel()
+        session.workGeneration++
+        session.cancelled = true
+        session.busy = false
         imageWorkJob?.cancel()
         imageWorkJob = null
         session.dismissModalOverlays()
@@ -142,35 +150,55 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
     val scope = rememberCoroutineScope()
     var assets by remember { mutableStateOf(emptyList<ImageAssetSummary>()) }
     var current by remember { mutableStateOf<ImageAsset?>(null) }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
 
     fun refresh() {
         container.sessionManager.bump()
         container.sessionManager.persistImage()
     }
 
-    fun loadAssets(preferred: String? = session.currentName) {
-        assets = container.imageLibrary.list()
-        val name = preferred?.takeIf { candidate -> assets.any { it.name == candidate } } ?: assets.firstOrNull()?.name
-        if (name == null) {
-            current = null
-            session.currentName = ""
-            session.selectedNames = emptyList()
-        } else {
-            current = runCatching { container.imageLibrary.read(name) }.getOrNull()
-            session.currentName = current?.name ?: ""
-            session.selectedNames = session.selectedNames.filter { selected -> assets.any { it.name == selected } }
-                .ifEmpty { listOfNotNull(current?.name) }
-            session.fit = true
-            session.zoom = 1f
+    fun loadAssets(preferred: String? = session.currentName, refreshList: Boolean = true) {
+        val id = ++loadVersion
+        loadJob?.cancel()
+        loading = true
+        current = null
+        preview = null
+        val previousList = assets
+        val library = container.imageLibrary
+        loadJob = scope.launch {
+            try {
+                val (loaded, asset, bitmap) = withContext(Dispatchers.IO) {
+                    val list = if (refreshList) library.list { ensureActive() } else previousList
+                    val name = preferred?.takeIf { candidate -> list.any { it.name == candidate } } ?: list.firstOrNull()?.name
+                    val image = name?.let(library::read)
+                    ensureActive()
+                    Triple(list, image, image?.image?.toComposeImageBitmap())
+                }
+                if (id != loadVersion) return@launch
+                assets = loaded
+                current = asset
+                preview = bitmap
+                session.currentName = asset?.name.orEmpty()
+                session.selectedNames = session.selectedNames.filter { selected -> loaded.any { it.name == selected } }
+                    .ifEmpty { listOfNotNull(asset?.name) }
+                session.fit = true
+                session.zoom = 1f
+                refresh()
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) { if (id == loadVersion) notifyImageFailure(container, session, error) }
+            finally { if (id == loadVersion) loading = false }
         }
-        refresh()
     }
 
-    LaunchedEffect(Unit) { loadAssets() }
-    LaunchedEffect(settings.data.directory, sessionGeneration) { loadAssets() }
+    var directoryKey by remember { mutableStateOf(settings.data.directory to sessionGeneration) }
+    LaunchedEffect(settings.data.directory,sessionGeneration,session.libraryRevision) {
+        val next=settings.data.directory to sessionGeneration
+        if(directoryKey!=next){directoryKey=next;session.workGeneration++;session.cancelled=true;session.busy=false;imageWorkJob?.cancel();ScreenRegionPicker.dismissActive()}
+        loadAssets()
+    }
 
-    val processing = session.selectedNames.ifEmpty { listOfNotNull(current?.name) }
-    val preview = remember(current?.bytes) { current?.bytes?.toImageBitmap() }
+    val processing = if (loading) emptyList() else session.selectedNames.ifEmpty { listOfNotNull(current?.name) }
+    val busy = session.busy || loading
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
@@ -185,11 +213,16 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
         refresh()
     }
     fun exportBase64() {
-        session.base64Mode = "export"
-        session.base64Text = current?.let {
-            ImageEngine.toDataUrl(it.image, if (ImageEngine.isJpegName(it.name)) ImageOutputFormat.Jpeg else ImageOutputFormat.Png)
-        }.orEmpty()
-        refresh()
+        val asset = current ?: return
+        startImageWork(libraryWork(container, session, scope, { check ->
+            check()
+            // Preserve original bytes and codec rather than recompressing.
+            val mime = com.rememberber.mootool.next.compose.domain.BoundedImageInput.inspect(asset.bytes).format
+            val normalized = if (mime in setOf("jpg", "jpeg")) "jpeg" else mime
+            if (asset.bytes.size > MAX_BASE64_TEXT * 3L / 4 - 128) throw ImageException("base64-limit", "Base64 text exceeds the editor limit")
+            "data:image/$normalized;base64," + java.util.Base64.getEncoder().encodeToString(asset.bytes)
+        }) { text -> session.base64Mode = "export"; session.base64Text = text; refresh() })
+
     }
     fun openHistory() {
         session.historyOpen = true
@@ -212,47 +245,47 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
             MooButton(
                 container.t("image.screenshot"),
                 onClick = { startImageWork(capture(container, session, scope) { loadAssets(it) }) },
-                enabled = ImageWiringPresentation.canImport(session.busy),
+                enabled = ImageWiringPresentation.canImport(busy),
                 p5Toolbar = true
             )
             if (!overflow) {
                 MooButton(
                     container.t("image.fromClipboard"),
-                    onClick = { importClipboard(container, session) { loadAssets(it) } },
-                    enabled = ImageWiringPresentation.canImport(session.busy),
+                    onClick = { startImageWork(importClipboard(container, session, scope) { loadAssets(it) }) },
+                    enabled = ImageWiringPresentation.canImport(busy),
                     p5Toolbar = true,
                 )
             }
             MooButton(
                 container.t("image.import"),
-                onClick = { importFiles(container, session) { loadAssets(it) } },
-                enabled = ImageWiringPresentation.canImport(session.busy),
+                onClick = { startImageWork(importFiles(container, session, scope) { loadAssets(it) }) },
+                enabled = ImageWiringPresentation.canImport(busy),
                 p5Toolbar = true,
             )
             if (!overflow) {
                 MooButton(
                     container.t("image.fromBase64"),
                     onClick = { importBase64() },
-                    enabled = ImageWiringPresentation.canImport(session.busy),
+                    enabled = ImageWiringPresentation.canImport(busy),
                     p5Toolbar = true,
                 )
                 Spacer(Modifier.width(8.dp))
                 MooButton(
                     container.t("image.toSvg"),
                     onClick = { session.svgOpen = true; refresh() },
-                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, session.busy),
+                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, busy),
                     p5Toolbar = true,
                 )
                 MooButton(
                     container.t("image.compress"),
                     onClick = { session.compressOpen = true; refresh() },
-                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, session.busy),
+                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, busy),
                     p5Toolbar = true,
                 )
                 MooButton(
                     container.t("image.watermark"),
                     onClick = { session.watermarkOpen = true; refresh() },
-                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, session.busy),
+                    enabled = ImageWiringPresentation.canProcessSelection(processing.size, busy),
                     p5Toolbar = true,
                 )
             }
@@ -260,7 +293,7 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                 session.saveOpen = true
                 session.promptValue = current?.name.orEmpty()
                 refresh()
-            }, enabled = ImageWiringPresentation.canActOnCurrent(current != null, session.busy), p5Toolbar = true)
+            }, enabled = ImageWiringPresentation.canActOnCurrent(current != null, busy), p5Toolbar = true)
             MooButton(
                 container.t("image.copy"),
                 onClick = { copyCurrent(container, session, current) },
@@ -275,8 +308,8 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                     p5Toolbar = true,
                 )
             }
-            if (session.busy) {
-                MooButton(container.t("image.cancel"), onClick = { session.cancelled = true; refresh() }, p5Toolbar = true)
+            if (busy) {
+                MooButton(container.t("image.cancel"), onClick = { session.cancelled = true; if (loading) { loadVersion++; loadJob?.cancel(); loading = false }; refresh() }, p5Toolbar = true)
             }
             if (!overflow) {
                 MooButton(container.t("common.action.history"), onClick = { openHistory() }, p5Toolbar = true)
@@ -286,38 +319,38 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                     MooButton(container.t("json.action.overflow"), primary = moreOpen, onClick = { moreOpen = true }, p5Toolbar = true)
                     MooMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                         MooMenuItem(
-                            onClick = { moreOpen = false; importClipboard(container, session) { loadAssets(it) } },
-                            enabled = ImageWiringPresentation.importActionEnabled(session.busy)
+                            onClick = { moreOpen = false; startImageWork(importClipboard(container, session, scope) { loadAssets(it) }) },
+                            enabled = ImageWiringPresentation.importActionEnabled(busy)
                         ) {
                             Text(container.t("image.fromClipboard"))
                         }
                         MooMenuItem(
                             onClick = { moreOpen = false; importBase64() },
-                            enabled = ImageWiringPresentation.importActionEnabled(session.busy)
+                            enabled = ImageWiringPresentation.importActionEnabled(busy)
                         ) {
                             Text(container.t("image.fromBase64"))
                         }
                         MooMenuItem(
                             onClick = { moreOpen = false; session.svgOpen = true; refresh() },
-                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, session.busy)
+                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, busy)
                         ) {
                             Text(container.t("image.toSvg"))
                         }
                         MooMenuItem(
                             onClick = { moreOpen = false; session.compressOpen = true; refresh() },
-                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, session.busy)
+                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, busy)
                         ) {
                             Text(container.t("image.compress"))
                         }
                         MooMenuItem(
                             onClick = { moreOpen = false; session.watermarkOpen = true; refresh() },
-                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, session.busy)
+                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, busy)
                         ) {
                             Text(container.t("image.watermark"))
                         }
                         MooMenuItem(
                             onClick = { moreOpen = false; exportBase64() },
-                            enabled = ImageWiringPresentation.actOnCurrentActionEnabled(current != null, session.busy)
+                            enabled = ImageWiringPresentation.actOnCurrentActionEnabled(current != null, busy)
                         ) {
                             Text(container.t("image.toBase64"))
                         }
@@ -343,8 +376,8 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
             Text(session.notice, color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         Row(
-            Modifier.fillMaxSize().weight(1f).desktopFileDropTarget(enabled = !session.busy, acceptMultiple = true) { dropped ->
-                importPickedFiles(container, session, dropped) { loadAssets(it) }
+            Modifier.fillMaxSize().weight(1f).desktopFileDropTarget(enabled = !busy, acceptMultiple = true) { dropped ->
+                startImageWork(importPickedFiles(container, session, scope, dropped) { loadAssets(it) })
             }
         ) {
             if (session.listVisible) {
@@ -358,8 +391,8 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                         Text(container.t("image.library"), color = colors.textPrimary)
                         MooButton(
                             container.t("image.import"),
-                            onClick = { importFiles(container, session) { loadAssets(it) } },
-                            enabled = ImageWiringPresentation.importActionEnabled(session.busy),
+                            onClick = { startImageWork(importFiles(container, session, scope) { loadAssets(it) }) },
+                            enabled = ImageWiringPresentation.importActionEnabled(busy),
                             p5Toolbar = true,
                         )
                     }
@@ -377,12 +410,11 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                                         .background(if (active || hovered) colors.control else Color.Transparent)
                                         .hoverable(interaction)
                                         .mooFocusClickable(shape = shape) {
-                                            current = runCatching { container.imageLibrary.read(asset.name) }.getOrNull()
-                                            session.currentName = asset.name
-                                            if (asset.name !in session.selectedNames) session.selectedNames = listOf(asset.name)
-                                            session.fit = true
-                                            session.zoom = 1f
-                                            refresh()
+                                            if (!session.busy) {
+                                                session.currentName = asset.name
+                                                if (asset.name !in session.selectedNames) session.selectedNames = listOf(asset.name)
+                                                loadAssets(asset.name, refreshList = false)
+                                            }
                                         }
                                         .padding(horizontal = 5.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -425,17 +457,17 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                             session.renameOpen = true
                             session.promptValue = current?.name.orEmpty()
                             refresh()
-                        }, enabled = ImageWiringPresentation.actOnCurrentActionEnabled(current != null, session.busy))
+                        }, enabled = ImageWiringPresentation.actOnCurrentActionEnabled(current != null, busy))
                         MooButton(
                             container.t("image.export"),
-                            onClick = { exportSelected(container, session, processing) },
-                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, session.busy),
+                            onClick = { startImageWork(exportSelected(container, session, scope, processing)) },
+                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, busy),
                             p5Toolbar = true,
                         )
                         MooButton(
                             container.t("common.delete"),
                             onClick = { session.deleteOpen = true; refresh() },
-                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, session.busy),
+                            enabled = ImageWiringPresentation.processSelectionActionEnabled(processing.size, busy),
                             p5Toolbar = true,
                         )
                     }
@@ -472,7 +504,7 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                             val height = if (session.fit) canvasHeight else with(density) { (current!!.height * session.zoom).toDp() }
                             Box(Modifier.size(width, height)) {
                                 Canvas(Modifier.fillMaxSize()) {
-                                    val cell = 8.dp.toPx()
+                                    val cell = maxOf(8.dp.toPx(), maxOf(size.width, size.height) / 128f)
                                     val cols = (size.width / cell).toInt() + 1
                                     val rows = (size.height / cell).toInt() + 1
                                     for (row in 0 until rows) {
@@ -486,10 +518,10 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                                     }
                                 }
                                 Image(
-                                    bitmap = preview,
+                                    bitmap = preview ?: return@Box,
                                     contentDescription = current?.name,
                                     contentScale = if (session.fit) ContentScale.Fit else ContentScale.FillBounds,
-                                    filterQuality = FilterQuality.None,
+                                    filterQuality = if(session.fit) FilterQuality.Medium else FilterQuality.None,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -519,8 +551,16 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
     }
     }
 
-    if (session.base64Mode != null) Base64Dialog(container, session) { loadAssets(it) }
+    if (session.base64Mode != null) Base64Dialog(container, session) {
+        val text = session.base64Text;val library=container.imageLibrary
+        startImageWork(libraryWork(container, session, scope, { check ->
+            val image = ImageEngine.decodeDataUrl(text)
+            check()
+            library.save(ImageEngine.timestampName("Base64"), image, false)
+        }) { saved -> session.base64Mode = null; session.base64Text = ""; loadAssets(saved.name) })
+    }
     if (session.compressOpen) CompressDialog(container, session, processing.size) {
+        val options = CompressImageOptions(session.compressQuality / 100f, session.compressScale / 100f, session.compressFormat)
         startImageWork(
             processImages(
                 container = container,
@@ -529,19 +569,20 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                 scope = scope,
                 suffix = "compressed",
                 transform = { asset ->
-                    val format = ImageEngine.resolveFormat(session.compressFormat, ImageEngine.isJpegName(asset.name))
+                    val format = ImageEngine.resolveFormat(options.format, ImageEngine.isJpegName(asset.name))
                     val bytes = ImageEngine.encodeCompressed(
                         asset.image,
                         ImageEngine.isJpegName(asset.name),
-                        CompressImageOptions(session.compressQuality / 100f, session.compressScale / 100f, session.compressFormat)
+                        options
                     )
-                    ImageEngine.decode(bytes) to (format == ImageOutputFormat.Jpeg)
+                    bytes to format
                 },
                 onLoaded = { loadAssets(it) }
             )
         )
     }
     if (session.watermarkOpen) WatermarkDialog(container, session, processing.size) {
+        val options = WatermarkImageOptions(session.watermarkText, session.watermarkOpacity / 100f, session.watermarkColor, session.watermarkPosition, session.watermarkFont, session.watermarkDiagonal)
         startImageWork(
             processImages(
                 container = container,
@@ -550,17 +591,8 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                 scope = scope,
                 suffix = "watermarked",
                 transform = { asset ->
-                    ImageEngine.watermark(
-                        asset.image,
-                        WatermarkImageOptions(
-                            session.watermarkText,
-                            session.watermarkOpacity / 100f,
-                            session.watermarkColor,
-                            session.watermarkPosition,
-                            session.watermarkFont,
-                            session.watermarkDiagonal
-                        )
-                    ) to ImageEngine.isJpegName(asset.name)
+                    val format = ImageEngine.resolveFormat(ImageOutputFormat.Auto, ImageEngine.isJpegName(asset.name))
+                    ImageEngine.encode(ImageEngine.watermark(asset.image, options), format, 0.92f) to format
                 },
                 onLoaded = { loadAssets(it) }
             )
@@ -570,27 +602,19 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
         startImageWork(vectorize(container, session, processing, scope) { loadAssets() })
     }
     if (session.renameOpen) PromptDialog(container, session, container.t("image.renamePrompt"), container.t("image.rename")) {
-        runCatching {
-            val renamed = container.imageLibrary.rename(session.currentName, session.promptValue)
-            session.renameOpen = false
-            loadAssets(renamed.name)
-        }.onFailure {
-            notifyImageFailure(container, session, it)
-            refresh()
-        }
+        val name = session.currentName; val requested = session.promptValue;val library=container.imageLibrary
+        session.renameOpen = false
+        startImageWork(libraryWork(container, session, scope, { check ->
+            check(); library.rename(name, requested)
+        }) { renamed -> loadAssets(renamed.name) })
     }
     if (session.saveOpen) PromptDialog(container, session, container.t("image.saveName"), container.t("common.save")) {
         val asset = current ?: return@PromptDialog
-        runCatching {
-            val saved = container.imageLibrary.save(session.promptValue, asset.image, ImageEngine.isJpegName(session.promptValue))
-            session.saveOpen = false
-            loadAssets(saved.name)
-            session.notice = container.t("image.saved")
-            container.toastSuccess(container.t("image.saved"))
-        }.onFailure {
-            notifyImageFailure(container, session, it)
-            refresh()
-        }
+        val name = session.promptValue;val library=container.imageLibrary
+        session.saveOpen = false
+        startImageWork(libraryWork(container, session, scope, { check ->
+            check(); library.save(name, asset.image, ImageEngine.isJpegName(name))
+        }) { saved -> loadAssets(saved.name); session.notice = container.t("image.saved"); container.toastSuccess(session.notice) })
     }
     if (session.deleteOpen) {
         MooOverlay(onDismiss = { session.deleteOpen = false; refresh() }) {
@@ -598,13 +622,15 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
                 Text(container.t("image.confirmDelete", mapOf("count" to processing.size.toString())), color = MooTheme.colors.textPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MooButton(container.t("common.delete"), danger = true, onClick = {
-                        container.imageLibrary.delete(processing)
+                        val names = processing.toList();val library=container.imageLibrary
                         session.deleteOpen = false
-                        session.currentName = ""
-                        session.selectedNames = emptyList()
-                        session.notice = container.t("favorite.deleted")
-                        container.toastSuccess(container.t("favorite.deleted"))
-                        loadAssets("")
+                        startImageWork(libraryWork(container, session, scope, { check ->
+                            for (name in names) { check(); library.delete(listOf(name)) }
+                        }) {
+                            session.currentName = ""; session.selectedNames = emptyList()
+                            session.notice = container.t("favorite.deleted"); container.toastSuccess(session.notice)
+                            loadAssets("")
+                        })
                     })
                     MooButton(container.t("common.cancel"), onClick = { session.deleteOpen = false; refresh() })
                 }
@@ -629,35 +655,22 @@ fun ImageScreen(container: AppContainer, detached: Boolean) {
 }
 
 @Composable
-private fun Base64Dialog(container: AppContainer, session: ImageSession, onLoaded: (String?) -> Unit) {
+private fun Base64Dialog(container: AppContainer, session: ImageSession, onImport: () -> Unit) {
     val export = session.base64Mode == "export"
     MooOverlay(onDismiss = { session.base64Mode = null; container.sessionManager.persistImage(); container.sessionManager.bump() }) {
         Column(Modifier.width(640.dp).mooDialogSurface().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(container.t(if (export) "image.base64Export" else "image.base64Import"), color = MooTheme.colors.textPrimary)
             MooTextField(
                 session.base64Text,
-                { value -> session.onUserInput { session.base64Text = value; container.sessionManager.bump() } },
+                { value -> if (value.length <= MAX_BASE64_TEXT) session.onUserInput { session.base64Text = value; container.sessionManager.bump() }
+                    else { session.error = container.t("image.error.base64Limit"); container.sessionManager.bump() } },
                 modifier = Modifier.fillMaxWidth().height(180.dp),
                 singleLine = false
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!export) {
-                    MooButton(container.t("image.import"), prominent = true, onClick = {
-                        when (val decoded = ImageWiringPresentation.runDecodeDataUrl(session.base64Text)) {
-                            is ImageWiringPresentation.DecodeOutcome.Success -> {
-                                val saved = container.imageLibrary.save(
-                                    ImageEngine.timestampName("Base64"),
-                                    decoded.image,
-                                    false,
-                                )
-                                session.base64Mode = null
-                                onLoaded(saved.name)
-                            }
-                            is ImageWiringPresentation.DecodeOutcome.Failure -> {
-                                notifyImageFailure(container, session, decoded.error)
-                            }
-                        }
-                    }, enabled = ImageWiringPresentation.exportBase64ActionEnabled(session.base64Text))
+                    MooButton(container.t("image.import"), prominent = true, onClick = onImport,
+                        enabled = !session.busy && ImageWiringPresentation.exportBase64ActionEnabled(session.base64Text))
                 }
                 MooButton(container.t("common.cancel"), onClick = { session.base64Mode = null; container.sessionManager.bump() })
             }
@@ -678,7 +691,7 @@ private fun CompressDialog(container: AppContainer, session: ImageSession, count
             FormatPicker(container, session)
             OutputModePicker(container, session)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MooButton(container.t("image.startProcess"), prominent = true, onClick = { session.compressOpen = false; onConfirm() })
+                MooButton(container.t("image.startProcess"), modifier = Modifier.testTag("image-compress-start"), prominent = true, onClick = { session.compressOpen = false; onConfirm() })
                 MooButton(container.t("common.cancel"), onClick = { session.compressOpen = false; container.sessionManager.bump() })
             }
         }
@@ -885,10 +898,14 @@ private fun processImages(
     names: List<String>,
     scope: kotlinx.coroutines.CoroutineScope,
     suffix: String,
-    transform: (ImageAsset) -> Pair<BufferedImage, Boolean>,
+    transform: (ImageAsset) -> Pair<ByteArray, ImageOutputFormat>,
     onLoaded: (String?) -> Unit
 ): Job? {
-    if (names.isEmpty()) return null
+    if (names.isEmpty() || session.busy) return null
+    val selected = names.distinct().toList()
+    val outputMode = session.outputMode
+    val library=container.imageLibrary
+    val generation = ++session.workGeneration
     session.busy = true
     session.cancelled = false
     session.error = ""
@@ -896,116 +913,98 @@ private fun processImages(
     container.sessionManager.bump()
     return scope.launch(Dispatchers.Default) {
         var preferred: String? = null
-        runCatching {
-            if (names.size > ImageEngine.MAX_BATCH) throw ImageException("too-many", "At most 20 images")
-            for (name in names) {
+        var completed = 0
+        var beforeBytes = 0L
+        var afterBytes = 0L
+        val result = runCatching {
+            if (selected.size > ImageEngine.MAX_BATCH) throw ImageException("too-many", "At most 20 images")
+            for (name in selected) {
                 ensureActive()
-                if (session.cancelled) throw ImageException("cancelled", "Cancelled")
-                val asset = container.imageLibrary.read(name)
-                val (image, jpeg) = transform(asset)
-                val outputName = if (session.outputMode == ImageOutputMode.Overwrite) {
-                    ImageEngine.overwriteName(asset.name, if (jpeg) ImageOutputFormat.Jpeg else ImageOutputFormat.Auto)
-                } else {
-                    val format = if (suffix == "compressed") session.compressFormat else if (jpeg) ImageOutputFormat.Jpeg else ImageOutputFormat.Auto
-                    ImageEngine.processedImageName(asset.name, suffix, format)
-                }
-                val saved = container.imageLibrary.save(outputName, image, jpeg)
-                if (session.outputMode == ImageOutputMode.Overwrite && saved.name != asset.name) {
-                    container.imageLibrary.delete(listOf(asset.name))
-                }
+                if (session.cancelled || session.workGeneration != generation) throw CancellationException("Cancelled")
+                val asset = library.read(name)
+                val (bytes, format) = transform(asset)
+                ensureActive()
+                if (session.cancelled || session.workGeneration != generation) throw CancellationException("Cancelled")
+                val outputName = if (outputMode == ImageOutputMode.Overwrite) {
+                    ImageEngine.overwriteName(asset.name, format)
+                } else ImageEngine.processedImageName(asset.name, suffix, format)
+                // The exact encoded bytes and actual selected quality are published once.
+                val saved = library.saveEncoded(outputName, bytes, format,
+                    if (outputMode == ImageOutputMode.Overwrite) asset else null)
                 preferred = saved.name
+                completed++
+                beforeBytes += asset.size
+                afterBytes += saved.size
             }
-        }.onSuccess {
+        }
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Swing) {
+            if (session.workGeneration != generation) return@withContext
             session.busy = false
-            session.notice = container.t("image.processComplete", mapOf("count" to names.size.toString()))
-            container.toastSuccess(session.notice)
-            container.history.save(
-                ToolId.Image.id,
-                session.notice,
-                session.notice,
-                names.joinToString(),
-                preferred.orEmpty(),
-                ImageHistoryMetadata.OP_PROCESS,
-            )
-            withContext(Dispatchers.Swing) { onLoaded(preferred) }
-        }.onFailure { error ->
-            if (error is CancellationException) {
-                session.busy = false
-                session.notice = ""
-                withContext(Dispatchers.Swing) { container.sessionManager.bump(); container.sessionManager.persistImage() }
-                return@launch
+            result.onSuccess {
+                session.notice = container.t("image.processComplete", mapOf("count" to completed.toString())) +
+                    " · ${ImageEngine.formatBytes(beforeBytes)} → ${ImageEngine.formatBytes(afterBytes)}"
+                container.toastSuccess(session.notice)
+                container.history.save(ToolId.Image.id, session.notice, session.notice, selected.joinToString(),
+                    preferred.orEmpty(), ImageHistoryMetadata.OP_PROCESS)
+            }.onFailure { error ->
+                session.notice = if (completed > 0) container.t("image.processComplete", mapOf("count" to completed.toString())) else ""
+                if (error !is CancellationException) notifyImageFailure(container, session, error, bump = false)
             }
-            session.busy = false
-            session.notice = ""
-            withContext(Dispatchers.Swing) {
-                notifyImageFailure(container, session, error, bump = true)
-                container.sessionManager.persistImage()
+            if (preferred != null) onLoaded(preferred) else {
+                container.sessionManager.persistImage(); container.sessionManager.bump()
             }
         }
     }
 }
 
 private fun vectorize(
-    container: AppContainer,
-    session: ImageSession,
-    names: List<String>,
-    scope: kotlinx.coroutines.CoroutineScope,
-    onDone: () -> Unit
+    container: AppContainer, session: ImageSession, names: List<String>,
+    scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit
 ): Job? {
-    if (names.isEmpty()) return null
+    if (names.isEmpty() || session.busy) return null
+    val selected = names.distinct().toList()
     val options = ImageEngine.normalizeVectorizeOptions(
-        ImageVectorizeOptions(session.svgPreset, session.svgColors, session.svgDetail, session.svgSpeckle)
-    )
-    val targets = chooseSvgTargets(container, names) ?: return null
-    session.busy = true
-    session.cancelled = false
-    session.error = ""
-    session.notice = container.t("common.processing")
+        ImageVectorizeOptions(session.svgPreset, session.svgColors, session.svgDetail, session.svgSpeckle))
+    val targets = chooseSvgTargets(container, selected) ?: return null
+    val generation = ++session.workGeneration
+    val library = container.imageLibrary
+    session.busy = true; session.cancelled = false; session.error = ""; session.notice = container.t("common.processing")
     container.sessionManager.bump()
-    return scope.launch(Dispatchers.Default) {
+    return scope.launch(Dispatchers.IO) {
         val written = mutableListOf<Path>()
-        runCatching {
-            if (names.size > ImageEngine.MAX_BATCH) throw ImageException("too-many", "At most 20 images")
-            names.zip(targets).forEach { (name, target) ->
-                ensureActive()
-                if (session.cancelled) throw ImageException("cancelled", "Cancelled")
-                val asset = container.imageLibrary.read(name)
-                val svg = ImageEngine.vectorize(asset.image, options)
-                when (val outcome = ImageSvgWiringPresentation.runWriteSvgFile(target, svg)) {
+        val job = coroutineContext[Job]
+        fun cancelled() = job?.isActive != true || session.cancelled || session.workGeneration != generation
+        val outcome = runCatching {
+            if (selected.size > ImageEngine.MAX_BATCH) throw ImageException("too-many", "At most 20 images")
+            val worker = com.rememberber.mootool.next.compose.services.ImageVectorWorkerClient()
+            selected.zip(targets).forEach { (name, target) ->
+                if (cancelled()) throw CancellationException("Cancelled")
+                val bytes = ImageEngine.readFile(library.pathFor(name))
+                val svg = worker.vectorize(bytes, options, ::cancelled)
+                if (cancelled()) throw CancellationException("Cancelled")
+                when (val result = ImageSvgWiringPresentation.runWriteSvgFile(target, svg)) {
                     ImageSvgWiringPresentation.WriteSvgOutcome.Success -> written.add(target)
-                    is ImageSvgWiringPresentation.WriteSvgOutcome.Failure -> throw outcome.error
+                    is ImageSvgWiringPresentation.WriteSvgOutcome.Failure -> throw result.error
                 }
             }
-        }.onSuccess {
+        }
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Swing) {
+            if (session.workGeneration != generation) return@withContext
             session.busy = false
             session.lastOutputs = written.map { it.toAbsolutePath().toString() }
-            session.notice = container.t("image.svgComplete", mapOf("count" to written.size.toString(), "path" to written.first().parent.toString()))
-            container.toastSuccess(session.notice)
-            container.history.save(
-                ToolId.Image.id,
-                session.notice,
-                session.notice,
-                names.joinToString(),
-                session.lastOutputs.joinToString("\n"),
-                ImageHistoryMetadata.OP_SVG,
-            )
-            withContext(Dispatchers.Swing) { onDone(); container.sessionManager.persistImage(); container.sessionManager.bump() }
-        }.onFailure { error ->
-            if (targets.size > 1) written.forEach { runCatching { java.nio.file.Files.deleteIfExists(it) } }
-            if (error is CancellationException) {
-                session.busy = false
-                session.notice = ""
-                withContext(Dispatchers.Swing) { container.sessionManager.persistImage(); container.sessionManager.bump() }
-                return@launch
+            if (outcome.isSuccess && written.isNotEmpty()) {
+                session.notice = container.t("image.svgComplete", mapOf("count" to written.size.toString(), "path" to written.first().parent.toString()))
+                container.toastSuccess(session.notice)
+                container.history.save(ToolId.Image.id, session.notice, session.notice, selected.joinToString(),
+                    session.lastOutputs.joinToString("\n"), ImageHistoryMetadata.OP_SVG)
+            } else {
+                session.notice = if (written.isNotEmpty()) container.t("image.processComplete", mapOf("count" to written.size.toString())) else ""
+                outcome.exceptionOrNull()?.let { error ->
+                    if (error !is CancellationException && (error as? ImageException)?.code != "cancelled")
+                        notifyImageFailure(container, session, error, pathHint = targets.firstOrNull()?.parent?.toString(), bump = false)
+                }
             }
-            session.busy = false
-            session.notice = ""
-            val pathHint = written.firstOrNull()?.parent?.toString()
-                ?: targets.firstOrNull()?.parent?.toString()
-            withContext(Dispatchers.Swing) {
-                notifyImageFailure(container, session, error, pathHint = pathHint, bump = true)
-                container.sessionManager.persistImage()
-            }
+            onDone(); container.sessionManager.persistImage(); container.sessionManager.bump()
         }
     }
 }
@@ -1018,126 +1017,97 @@ private fun ioFailureMessage(container: AppContainer, error: Throwable, hint: St
     }
 
 private fun capture(
-    container: AppContainer,
-    session: ImageSession,
-    scope: kotlinx.coroutines.CoroutineScope,
-    onLoaded: (String?) -> Unit
+    container: AppContainer, session: ImageSession,
+    scope: kotlinx.coroutines.CoroutineScope, onLoaded: (String?) -> Unit
 ): Job? {
     if (session.busy) return null
-    session.busy = true
-    session.error = ""
-    session.notice = container.t("common.processing")
+    val generation=++session.workGeneration;val library=container.imageLibrary
+    session.busy=true;session.cancelled=false;session.error="";session.notice=container.t("common.processing")
     container.sessionManager.bump()
-    return scope.launch(Dispatchers.Default) {
-        val capture = runCatching { ScreenColorSampler.captureAllScreens() }
-        if (!isActive) {
-            session.busy = false
-            return@launch
-        }
-        withContext(Dispatchers.Swing) {
-            if (!isActive) {
-                session.busy = false
-                container.sessionManager.bump()
-                return@withContext
+    fun current()=session.workGeneration==generation&&!session.cancelled
+    return scope.launch {
+        try{
+            val shot=withContext(Dispatchers.Default){ScreenColorSampler.captureAllScreens()}
+            if(!current()){if(session.completeWork(generation))container.sessionManager.bump();return@launch}
+            ScreenRegionPicker.show(shot,container::t,onPicked={region->
+                if(current())scope.launch {
+                    try {
+                        val asset=withContext(Dispatchers.IO){ensureActive();if(!current())throw CancellationException("Cancelled");library.save(ImageEngine.timestampName("Screenshot"),region,false)}
+                        if(current()){session.notice=container.t("image.imported");container.toastSuccess(session.notice);onLoaded(asset.name)}
+                    }catch(error:Exception){if(current()&&error !is CancellationException)notifyImageFailure(container,session,error)}
+                    finally{if(session.completeWork(generation))container.sessionManager.bump()}
+                } else if(session.completeWork(generation))container.sessionManager.bump()
+            },onCancel={if(session.completeWork(generation)){session.notice=container.t("image.captureCancelled");session.error="";container.sessionManager.bump()}})
+        }catch(error:Exception){if(session.completeWork(generation)){session.notice="";if(!session.cancelled&&error !is CancellationException)notifyImageFailure(container,session,error);container.sessionManager.bump()}}
+    }
+}
+
+private const val MAX_BASE64_TEXT = 2 * 1024 * 1024
+
+/** All encoded-file/raster work off the Compose UI thread. Each result belongs to a single live view generation. */
+private fun <T> libraryWork(
+    container: AppContainer, session: ImageSession, scope: kotlinx.coroutines.CoroutineScope,
+    action: (() -> Unit) -> T, publish: (T) -> Unit
+): Job? {
+    if (session.busy) return null
+    val generation = ++session.workGeneration
+    session.busy = true; session.cancelled = false; session.error = ""; session.notice = container.t("common.processing")
+    container.sessionManager.bump()
+    return scope.launch {
+        try {
+            val result = withContext(Dispatchers.IO) {
+                val context = coroutineContext
+                val check = { context.ensureActive(); if (session.cancelled || session.workGeneration != generation) throw CancellationException("Cancelled") }
+                check(); action(check).also { check() }
             }
-            capture.onSuccess { image ->
-                ScreenRegionPicker.show(
-                    image,
-                    container::t,
-                    onPicked = { region ->
-                        session.busy = false
-                        runCatching {
-                            val saved = container.imageLibrary.save(ImageEngine.timestampName("Screenshot"), region, false)
-                            session.notice = container.t("image.imported")
-                            container.toastSuccess(container.t("image.imported"))
-                            onLoaded(saved.name)
-                        }.onFailure {
-                            session.error = messageFor(container, it)
-                            container.sessionManager.bump()
-                        }
-                    },
-                    onCancel = {
-                        session.busy = false
-                        session.notice = container.t("image.captureCancelled")
-                        session.error = ""
-                        container.sessionManager.bump()
-                    }
-                )
-            }.onFailure { error ->
-                session.busy = false
-                session.notice = ""
-                session.error = messageFor(container, error)
-                container.sessionManager.bump()
-            }
+            if (session.workGeneration == generation && !session.cancelled) publish(result)
+        } catch (_: CancellationException) {
+            if (session.workGeneration == generation) session.notice = ""
+        } catch (error: Exception) {
+            if (session.workGeneration == generation) notifyImageFailure(container, session, error)
+        } finally {
+            if (session.workGeneration == generation) { session.busy = false; container.sessionManager.bump() }
         }
     }
 }
 
-private fun importClipboard(container: AppContainer, session: ImageSession, onLoaded: (String?) -> Unit) {
-    val image = readClipboardImage()
-    if (image == null) {
-        session.error = container.t("image.clipboardEmpty")
-        container.sessionManager.bump()
-        return
-    }
-    runCatching {
-        val saved = container.imageLibrary.save(ImageEngine.timestampName("Untitled"), image, false)
-        session.notice = container.t("image.imported")
-        container.toastSuccess(container.t("image.imported"))
-        session.error = ""
-        onLoaded(saved.name)
-    }.onFailure {
-        session.error = messageFor(container, it)
-        container.sessionManager.bump()
-    }
+private fun importClipboard(container: AppContainer, session: ImageSession, scope: kotlinx.coroutines.CoroutineScope, onLoaded: (String?) -> Unit): Job? {
+    val library=container.imageLibrary
+    return libraryWork(container, session, scope, { check ->
+        val image = readClipboardImage() ?: throw ImageException("clipboard-empty", "No clipboard image")
+        com.rememberber.mootool.next.compose.domain.BoundedImageInput.guard(image.width, image.height)
+        check(); library.save(ImageEngine.timestampName("Untitled"), image, false)
+    }) { saved -> session.notice = container.t("image.imported"); container.toastSuccess(session.notice); onLoaded(saved.name) }
 }
 
-private fun importFiles(container: AppContainer, session: ImageSession, onLoaded: (String?) -> Unit) {
+private fun importFiles(container: AppContainer, session: ImageSession, scope: kotlinx.coroutines.CoroutineScope, onLoaded: (String?) -> Unit): Job? {
     val picked = chooseFilesWithExportDirectory(container, container.t("image.import"))
     val files = picked.filter { ImageLibraryStoreSafe(it.extension) }
-    if (files.isEmpty()) return
+    if (files.isEmpty()) return null
     files.firstOrNull()?.let { persistToolsExportDirectory(container, it) }
-    importPickedFiles(container, session, files, onLoaded)
+    return importPickedFiles(container, session, scope, files, onLoaded)
 }
-
 private fun importPickedFiles(
-    container: AppContainer,
-    session: ImageSession,
-    files: List<File>,
-    onLoaded: (String?) -> Unit
-) {
-    if (files.isEmpty() || session.busy) return
-    runCatching {
-        val imported = container.imageLibrary.importFiles(files.map { it.toPath() })
-        if (imported.isEmpty()) throw ImageException("invalid-image", "Unable to read image")
-        session.notice = container.t("image.imported")
-        container.toastSuccess(container.t("image.imported"))
-        session.error = ""
-        onLoaded(imported.first().name)
-    }.onFailure {
-        notifyImageFailure(container, session, it)
+    container: AppContainer, session: ImageSession, scope: kotlinx.coroutines.CoroutineScope, files: List<File>, onLoaded: (String?) -> Unit
+): Job? {
+    if (files.isEmpty() || session.busy) return null
+    val paths = files.map { it.toPath() }; val library = container.imageLibrary
+    return libraryWork(container, session, scope, { check ->
+        library.importFiles(paths, check).also { if (it.isEmpty()) throw ImageException("invalid-image", "Unable to read image") }
+    }) { imported ->
+        session.notice = container.t("image.imported") + " · ${imported.size}/${paths.size}"
+        container.toastSuccess(session.notice); onLoaded(imported.first().name)
     }
 }
-
-private fun exportSelected(container: AppContainer, session: ImageSession, names: List<String>) {
-    val directory = chooseDirectory(container, container.t("image.export")) ?: return
+private fun exportSelected(container: AppContainer, session: ImageSession, scope: kotlinx.coroutines.CoroutineScope, names: List<String>): Job? {
+    val directory = chooseDirectory(container, container.t("image.export")) ?: return null
     persistToolsExportDirectory(container, directory)
-    when (
-        val outcome = ImageWiringPresentation.runExportAssets {
-            container.imageLibrary.export(names, directory.toPath())
-        }
-    ) {
-        ImageWiringPresentation.ExportAssetsOutcome.Success -> {
-            session.notice = container.t("image.exported", mapOf("directory" to directory.absolutePath))
-            container.toastSuccess(session.notice)
-            session.error = ""
-            session.lastOutputs = listOf(directory.absolutePath)
-            container.sessionManager.persistImage()
-            container.sessionManager.bump()
-        }
-        is ImageWiringPresentation.ExportAssetsOutcome.Failure -> {
-            notifyImageFailure(container, session, outcome.error)
-        }
+    val selected = names.toList(); val library = container.imageLibrary
+    return libraryWork(container, session, scope, { check -> library.export(selected, directory.toPath(), check) }) {
+        session.notice = container.t("image.exported", mapOf("directory" to directory.absolutePath))
+        container.toastSuccess(session.notice)
+        session.lastOutputs = listOf(directory.absolutePath)
+        container.sessionManager.persistImage()
     }
 }
 
@@ -1208,7 +1178,10 @@ private fun readClipboardImage(): BufferedImage? = runCatching {
     when (val data = contents.getTransferData(DataFlavor.imageFlavor)) {
         is BufferedImage -> data
         is AwtImage -> {
-            val buffered = BufferedImage(data.getWidth(null), data.getHeight(null), BufferedImage.TYPE_INT_ARGB)
+            val width = data.getWidth(null)
+            val height = data.getHeight(null)
+            if (width <= 0 || height <= 0 || width > 16000 || height > 16000 || width.toLong()*height > ImageEngine.MAX_PIXELS) return null
+            val buffered = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
             val graphics = buffered.createGraphics()
             graphics.drawImage(data, 0, 0, null)
             graphics.dispose()
@@ -1224,8 +1197,6 @@ private class ImageSelection(private val image: BufferedImage) : Transferable {
     override fun getTransferData(flavor: DataFlavor): Any = image
 }
 
-private fun ByteArray.toImageBitmap(): ImageBitmap =
-    SkiaImage.makeFromEncoded(this).toComposeImageBitmap()
 
 private fun notifyImageFailure(
     container: AppContainer,
@@ -1246,8 +1217,16 @@ private fun notifyImageFailure(
     }
 }
 
-private fun messageFor(container: AppContainer, error: Throwable): String =
-    ScreenCaptureFailureMessages.imageOperationMessage({ container.t(it) }, error)
+private fun messageFor(container: AppContainer, error: Throwable): String = when ((error as? ImageException)?.code) {
+    "format-change" -> container.t("image.formatChangeKeep")
+    "base64-limit" -> container.t("image.error.base64Limit")
+    "clipboard-empty" -> container.t("image.clipboardEmpty")
+    "svg-timeout" -> container.t("image.error.svgTimeout")
+    "library-limit" -> container.t("image.error.libraryLimit")
+    "directory-identity" -> container.t("image.error.directoryIdentity")
+    "changed" -> container.t("image.sourceChanged")
+    else -> ScreenCaptureFailureMessages.imageOperationMessage({ container.t(it) }, error)
+}
 
 private fun formatKey(format: ImageOutputFormat) = when (format) {
     ImageOutputFormat.Auto -> "image.format.auto"

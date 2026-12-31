@@ -57,4 +57,14 @@ class ConfigEngineTest {
         assertEquals("", ConfigEngine.formatYaml("   "))
         assertTrue(ConfigEngine.validateYaml("").valid)
     }
+    @Test fun `rejects sparse allocation and ambiguous indexed properties`() {
+        assertFailsWith<ConfigException> { ConfigEngine.propertiesToYaml("a[2147483647]=x") }
+        assertFailsWith<ConfigException> { ConfigEngine.propertiesToYaml("a[bad]=x") }
+        assertFailsWith<ConfigException> { ConfigEngine.propertiesToYaml((0..10).joinToString("\n") { "a$it[10000]=x" }) }
+    }
+    @Test fun `rejects recursive aliases duplicate yaml keys and flattened collisions`() {
+        assertFalse(ConfigEngine.validateYaml("a: &a [*a]").valid)
+        assertFalse(ConfigEngine.validateYaml("a: 1\na: 2").valid)
+        assertFailsWith<ConfigException> { ConfigEngine.yamlToProperties("'a.b': 1\na:\n  b: 2") }
+    }
 }

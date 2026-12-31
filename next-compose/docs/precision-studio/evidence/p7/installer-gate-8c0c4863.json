@@ -1,0 +1,369 @@
+{
+  "sourceCommit": "8c0c486305238c274acbeef2938f639d0027ba7f",
+  "runId": 52800138399,
+  "hosted": {
+    "linux-x64": {
+      "jobId": 163435218810,
+      "testSuites": 459,
+      "compactArtifact": {
+        "id": 18260749305,
+        "bytes": 397871,
+        "sha256": "sha256:6e2f21e5f95e6bec2b4f9a963367b5e9ac1f856ba822640aee8f0e1a263b5d29"
+      },
+      "mediaArtifact": {
+        "id": 18262300974,
+        "bytes": 264348073,
+        "sha256": "sha256:f6591c5b7e82b7035f7932a233a00925857a2dbe72fb359f73915c9ee42d63ae"
+      },
+      "proof": {
+        "schema": 1,
+        "product": "next-compose",
+        "sourceCommit": "8c0c486305238c274acbeef2938f639d0027ba7f",
+        "version": "0.99.0",
+        "platform": "linux-x64",
+        "runId": "52800138399",
+        "runAttempt": "1",
+        "job": "candidate",
+        "runner": "Linux",
+        "architecture": "X64",
+        "tests": {
+          "tests": 1447,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 3
+        },
+        "nativeSignedRestartVerified": true,
+        "runtimeInventory": {
+          "bytes": 48297,
+          "sha256": "430b2f36288b663617317cbf3705b10d07bfeef58be1bf0ffbc5eafb80cf44c2"
+        },
+        "nativeArchive": {
+          "name": "MooTool-Next-Compose-0.99.0-linux-x64-update.zip",
+          "bytes": 139746188,
+          "sha256": "12c392178611322e24d37667237b89a648d148979842b8ae94bdbddeedc0009f",
+          "sha512": "9b4e5516e1b0d14d480a6ce41c13d95e79fd0d3022330142ce6fb7a5b3be0c5617319036cac47cc552a33b912e3de6716c15c476e1868ab0b7955fa7bd97996b",
+          "verifiedFiles": 240,
+          "published": false
+        },
+        "directNativePackaging": {
+          "source": "JDK21 --app-image",
+          "inventorySha256": "ccb3d206aeff4bec35f3cc68e8d85efa562e6cedb9536d542a057925920d8358",
+          "verifiedInputFiles": 240
+        },
+        "installer": {
+          "name": "MooTool-Next-Compose-0.99.0-linux-x64.deb",
+          "bytes": 124598488,
+          "sha256": "99b0cb682c0046112e71b6e698c857a642a934f9665b8e672cccccc601094f72",
+          "sha512": "17455782a64026a0cd9314cbc54f923ad3dcde0bcf4d68ed9e16aeb4f7247369a30a9aee1afaf45b9829e71f1a546d401fb9912b9b72936adb9d8f50c50c82d1",
+          "verifiedPayloadFiles": 239,
+          "verifiedSourceMembers": 240,
+          "byteIdenticalPayloadFiles": 239,
+          "verifiedSignatureResealedFiles": [],
+          "removedEntitlements": {},
+          "verifiedRemovedInstallerMetadata": [
+            {
+              "path": "lib/app/.jpackage.xml",
+              "sha256": "959b23663f62654db0aea5198e842e5b60bdd1811f2640cd80eee6654233fd2a",
+              "reason": "OpenJDK native installer explicitly excludes validated source-only AppImageFile state"
+            }
+          ],
+          "verifiedIdenticalRenames": [],
+          "installerMetadataFiles": [
+            "lib/MooTool_Next_Compose.png",
+            "lib/mootool-next-compose-MooTool_Next_Compose.desktop",
+            "share/doc/copyright"
+          ],
+          "verifiedInstallerMetadata": [
+            {
+              "path": "lib/MooTool_Next_Compose.png",
+              "bytes": 55982,
+              "sha256": "01ad600502809dd5fb41e6ea6a50b7242bf034ee88133a26c599604050056772"
+            },
+            {
+              "path": "lib/mootool-next-compose-MooTool_Next_Compose.desktop",
+              "bytes": 272,
+              "sha256": "68be753fcbc033e195e68e106620285dfccf3ad1e08869aacc89f954730c30ae"
+            },
+            {
+              "path": "share/doc/copyright",
+              "bytes": 140,
+              "sha256": "4d7da5ed671adb184b5bba55da74b14d236a1b809dd83009f34af78819f964c9"
+            }
+          ],
+          "metadata": {
+            "Package": "mootool-next-compose",
+            "Version": "1.99.0",
+            "Architecture": "amd64"
+          },
+          "published": false
+        },
+        "candidateOnly": true,
+        "mediaArtifact": {
+          "id": 18262300974,
+          "name": "next-compose-media-linux-x64-8c0c486305238c274acbeef2938f639d0027ba7f-attempt-1",
+          "digest": "sha256:f6591c5b7e82b7035f7932a233a00925857a2dbe72fb359f73915c9ee42d63ae"
+        }
+      },
+      "nativeMarkers": [
+        "ACTUAL Compose native signed success PASS 0.99.0 profile draft, vault, SQLite",
+        "ACTUAL Compose native signed rollback PASS 0.8.0 profile draft, vault, SQLite"
+      ]
+    },
+    "windows-x64": {
+      "jobId": 163435218287,
+      "testSuites": 459,
+      "compactArtifact": {
+        "id": 18263410200,
+        "bytes": 404395,
+        "sha256": "sha256:8cf49b4ff80abc0b904af529ec42943748ee9c6da01f9df2d6aa34a80bab7810"
+      },
+      "mediaArtifact": {
+        "id": 18263285637,
+        "bytes": 266861821,
+        "sha256": "sha256:c4b2b0f47d76bc39c0edd16e8f61699da308c67a58a8cfed0f8d85c70a7a0dcb"
+      },
+      "proof": {
+        "schema": 1,
+        "product": "next-compose",
+        "sourceCommit": "8c0c486305238c274acbeef2938f639d0027ba7f",
+        "version": "0.99.0",
+        "platform": "windows-x64",
+        "runId": "52800138399",
+        "runAttempt": "1",
+        "job": "candidate",
+        "runner": "Windows",
+        "architecture": "X64",
+        "tests": {
+          "tests": 1447,
+          "errors": 0,
+          "failures": 0,
+          "skipped": 2
+        },
+        "nativeSignedRestartVerified": true,
+        "runtimeInventory": {
+          "bytes": 48305,
+          "sha256": "7720e195fc025a63663ad9dc748b4ded2b7fe7e60b25338395099c7b8ccd9e61"
+        },
+        "nativeArchive": {
+          "name": "MooTool-Next-Compose-0.99.0-windows-x64-update.zip",
+          "bytes": 134072667,
+          "sha256": "4982bbe88cf632bc26b9aca1d1b6ebe10408aa706f51ab0c4ea8a979cc1c2d4f",
+          "sha512": "a5e05ddab8f94bcb8776461104623322e6cc960000811bdcbe5f184bc98fa83b98165c091c2c9764242e05d6096e2d5db1e52f8885f05f6eb793dd0a6c19202e",
+          "verifiedFiles": 290,
+          "published": false
+        },
+        "directNativePackaging": {
+          "source": "JDK21 --app-image",
+          "inventorySha256": "272c243a0ab2766805506e269fc837b6b17aafbab4ea60ef877fbe6da451395c",
+          "verifiedInputFiles": 290
+        },
+        "installer": {
+          "name": "MooTool-Next-Compose-0.99.0-windows-x64.msi",
+          "bytes": 132786117,
+          "sha256": "f7f5bf1864bc430eda5b95e350957394697cc89c6970c7efc5c0c31dc756c3f0",
+          "sha512": "d6ce4673cd088301e6819c9b3aac1480a35f9286eb0f701fcc55f6455f6d7266d0cb31df73ad1caf3c0da36022cfbfc055f5333670a57f57a477bbf26c75cc76",
+          "verifiedPayloadFiles": 289,
+          "verifiedSourceMembers": 290,
+          "byteIdenticalPayloadFiles": 289,
+          "verifiedSignatureResealedFiles": [],
+          "removedEntitlements": {},
+          "verifiedRemovedInstallerMetadata": [
+            {
+              "path": "app/.jpackage.xml",
+              "sha256": "678a98578108cdf997ed2a86b3085263a31537d9fa245120fcf8a23c2148612d",
+              "reason": "OpenJDK native installer explicitly excludes validated source-only AppImageFile state"
+            }
+          ],
+          "verifiedIdenticalRenames": [],
+          "installerMetadataFiles": [
+            "app/.package"
+          ],
+          "verifiedInstallerMetadata": [
+            {
+              "path": "app/.package",
+              "bytes": 20,
+              "sha256": "36107f5c0e1550e804ba345ed4b82b4920038a73f870215e3e2b6203630b1ac2"
+            }
+          ],
+          "metadata": {
+            "UpgradeCode": "{D6574BAD-FF7C-4038-8D17-B9C7988787BA}",
+            "ProductName": "MooTool Next Compose",
+            "ProductVersion": "1.99.0"
+          },
+          "published": false
+        },
+        "candidateOnly": true,
+        "mediaArtifact": {
+          "id": 18263285637,
+          "name": "next-compose-media-windows-x64-8c0c486305238c274acbeef2938f639d0027ba7f-attempt-1",
+          "digest": "sha256:c4b2b0f47d76bc39c0edd16e8f61699da308c67a58a8cfed0f8d85c70a7a0dcb"
+        }
+      },
+      "nativeMarkers": [
+        "ACTUAL Compose native signed success PASS 0.99.0 profile draft, vault, SQLite",
+        "ACTUAL Compose native signed rollback PASS 0.8.0 profile draft, vault, SQLite"
+      ]
+    }
+  },
+  "armHosted": {
+    "jobId": 163435218635,
+    "conclusion": "cancelled",
+    "steps": 0,
+    "annotations": [
+      "The job was not acquired by Runner of type hosted even after multiple attempts",
+      "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+    ]
+  },
+  "localArmTrustedFallback": {
+    "actualHostArchitecture": "arm64",
+    "authorization": "Standing owner-approved fallback for hosted ARM runner not acquired/capacity; not hosted pass",
+    "proof": {
+      "schema": 1,
+      "product": "next-compose",
+      "sourceCommit": "8c0c486305238c274acbeef2938f639d0027ba7f",
+      "version": "0.99.0",
+      "platform": "macos-arm64",
+      "runId": null,
+      "runAttempt": null,
+      "job": null,
+      "runner": null,
+      "architecture": null,
+      "tests": {
+        "tests": 1447,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 4
+      },
+      "nativeSignedRestartVerified": true,
+      "runtimeInventory": {
+        "bytes": 48305,
+        "sha256": "474c74e605c68009d252f4b0b0bfe45e4edd873fca8612dd2f1e9b6c9bb99f6a"
+      },
+      "nativeArchive": {
+        "name": "MooTool-Next-Compose-0.99.0-macos-arm64-update.zip",
+        "bytes": 141122440,
+        "sha256": "1f76ac72553b262690e9ce85d5d8497aaa935be1a1dba08f47c90b00a7cc9644",
+        "sha512": "2fce7472b5d7ea320b652359f00d52b38e1dcebd33119776a34edb96260482dfcf457370a28de32bdf2ff807febe545135baa98c6ec8942f6b0e7d03f8a0749d",
+        "verifiedFiles": 248,
+        "published": false
+      },
+      "installer": {
+        "name": "MooTool-Next-Compose-0.99.0-macos-arm64.dmg",
+        "bytes": 143409878,
+        "sha256": "6d3406022b894c31939b92c5b198511c6c180c777c519b6cf51c769f583a7fd2",
+        "sha512": "da2a4f5818973b9a49e6b58ee9aec44545e2a17a80281f1500428699082b4795929a191dad3ffcc12af99d7b1cb5a14a4f02a768bfdba7a907b5a1ee66449f8d",
+        "verifiedPayloadFiles": 248,
+        "verifiedSourceMembers": 248,
+        "byteIdenticalPayloadFiles": 214,
+        "verifiedSignatureResealedFiles": [
+          "Contents/MacOS/MooTool Next Compose",
+          "Contents/_CodeSignature/CodeResources",
+          "Contents/runtime/Contents/Home/bin/java",
+          "Contents/runtime/Contents/Home/bin/keytool",
+          "Contents/runtime/Contents/Home/lib/jspawnhelper",
+          "Contents/runtime/Contents/Home/lib/libawt.dylib",
+          "Contents/runtime/Contents/Home/lib/libawt_lwawt.dylib",
+          "Contents/runtime/Contents/Home/lib/libfontmanager.dylib",
+          "Contents/runtime/Contents/Home/lib/libfreetype.dylib",
+          "Contents/runtime/Contents/Home/lib/libjava.dylib",
+          "Contents/runtime/Contents/Home/lib/libjavajpeg.dylib",
+          "Contents/runtime/Contents/Home/lib/libjawt.dylib",
+          "Contents/runtime/Contents/Home/lib/libjimage.dylib",
+          "Contents/runtime/Contents/Home/lib/libjli.dylib",
+          "Contents/runtime/Contents/Home/lib/libjsig.dylib",
+          "Contents/runtime/Contents/Home/lib/libjsound.dylib",
+          "Contents/runtime/Contents/Home/lib/liblcms.dylib",
+          "Contents/runtime/Contents/Home/lib/libmanagement.dylib",
+          "Contents/runtime/Contents/Home/lib/libmlib_image.dylib",
+          "Contents/runtime/Contents/Home/lib/libnet.dylib",
+          "Contents/runtime/Contents/Home/lib/libnio.dylib",
+          "Contents/runtime/Contents/Home/lib/libosx.dylib",
+          "Contents/runtime/Contents/Home/lib/libosxapp.dylib",
+          "Contents/runtime/Contents/Home/lib/libosxsecurity.dylib",
+          "Contents/runtime/Contents/Home/lib/libosxui.dylib",
+          "Contents/runtime/Contents/Home/lib/libprefs.dylib",
+          "Contents/runtime/Contents/Home/lib/libsplashscreen.dylib",
+          "Contents/runtime/Contents/Home/lib/libsyslookup.dylib",
+          "Contents/runtime/Contents/Home/lib/libverify.dylib",
+          "Contents/runtime/Contents/Home/lib/libzip.dylib",
+          "Contents/runtime/Contents/Home/lib/server/libjsig.dylib",
+          "Contents/runtime/Contents/Home/lib/server/libjvm.dylib",
+          "Contents/runtime/Contents/MacOS/libjli.dylib",
+          "Contents/runtime/Contents/_CodeSignature/CodeResources"
+        ],
+        "removedEntitlements": {
+          "Contents/MacOS/MooTool Next Compose": [
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation"
+          ],
+          "Contents/runtime/Contents/Home/bin/java": [
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation"
+          ],
+          "Contents/runtime/Contents/Home/bin/keytool": [
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation"
+          ],
+          "Contents/runtime/Contents/Home/lib/jspawnhelper": [
+            "com.apple.security.cs.allow-jit",
+            "com.apple.security.cs.allow-unsigned-executable-memory",
+            "com.apple.security.cs.disable-library-validation"
+          ]
+        },
+        "verifiedRemovedInstallerMetadata": [],
+        "verifiedIdenticalRenames": [],
+        "installerMetadataFiles": [
+          "Contents/app/.package"
+        ],
+        "verifiedInstallerMetadata": [
+          {
+            "path": "Contents/app/.package",
+            "bytes": 20,
+            "sha256": "36107f5c0e1550e804ba345ed4b82b4920038a73f870215e3e2b6203630b1ac2"
+          }
+        ],
+        "metadata": {
+          "nativeVersion": "1.99.0",
+          "bundleId": "com.rememberber.mootool.next.compose",
+          "signature": "ad-hoc or native signature verified; no notarization claim"
+        },
+        "published": false
+      },
+      "candidateOnly": true
+    },
+    "nativeMarkers": [
+      "ACTUAL Compose native signed success PASS 0.99.0 profile draft, vault, SQLite",
+      "ACTUAL Compose native signed rollback PASS 0.8.0 profile draft, vault, SQLite"
+    ],
+    "fixtureRootRemoved": true,
+    "testSuites": 459,
+    "conditionalSkips": [
+      {
+        "class": "com.rememberber.mootool.next.compose.domain.HttpEngineTest",
+        "name": "optionalHttpBinMultipartPostSmoke[desktop]"
+      },
+      {
+        "class": "com.rememberber.mootool.next.compose.domain.HttpEngineTest",
+        "name": "optionalHttpBinPublicGetSmoke[desktop]"
+      },
+      {
+        "class": "com.rememberber.mootool.next.compose.features.http.HttpFindShortcutPolicyTest",
+        "name": "shell_find_blocked_when_request_body_editor_focused[desktop]"
+      },
+      {
+        "class": "com.rememberber.mootool.next.compose.domain.WindowsEnvironmentNativeTest",
+        "name": "actualRegistryPreservesTypesAndRefusesStaleReviewInOnlyRandomFixtureKey[desktop]"
+      }
+    ],
+    "cleanNoBuildCacheGradleTasksExecuted": 24,
+    "actualNativeWorkerSmoke": [
+      "SVG",
+      "PDF",
+      "Regex"
+    ],
+    "notes": "Unsigned engineering candidate; no notarization, production key, public release, or physical IME/permission claim. Hosted media not downloaded."
+  }
+}

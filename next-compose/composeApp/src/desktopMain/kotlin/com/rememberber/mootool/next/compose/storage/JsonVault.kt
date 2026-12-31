@@ -70,10 +70,12 @@ class JsonVault(
         return target
     }
 
+    fun writeNew(relativePath:String,content:String):Path=VaultFiles.writeNew(resolve(relativePath),content)
+
     fun createFile(relativePath: String, content: String = "{\n}\n"): Path {
         val target = resolve(withJsonExtension(relativePath))
         check(!target.exists()) { "File already exists: $relativePath" }
-        return write(withJsonExtension(relativePath), content)
+        return VaultFiles.writeNew(target,content)
     }
 
     fun createDirectory(relativePath: String): Path {

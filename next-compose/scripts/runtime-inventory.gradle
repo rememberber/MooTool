@@ -1,0 +1,31 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Invocation: ./gradlew -I scripts/runtime-inventory.gradle :composeApp:exportPrecisionRuntimeInventory
+gradle.projectsEvaluated {
+    def app = gradle.rootProject.project(':composeApp')
+    app.tasks.register('exportPrecisionRuntimeInventory') {
+        group = 'verification'
+        doLast {
+            def cfg = app.configurations.getByName('desktopRuntimeClasspath')
+            def components = cfg.incoming.resolutionResult.allComponents.collect { it.id }
+                .findAll { it instanceof ModuleComponentIdentifier }
+                .collect { [group:it.group, name:it.module, version:it.version] }
+                .unique().sort { it.group+':'+it.name+':'+it.version }
+            def files = cfg.incoming.artifacts.artifacts.collect { a ->
+                def id=a.id.componentIdentifier
+                def digest=MessageDigest.getInstance('SHA-256')
+                a.file.withInputStream { input ->
+                    byte[] buf=new byte[1048576]
+                    for (int n=input.read(buf); n>=0; n=input.read(buf)) { if(n>0)digest.update(buf,0,n) }
+                }
+                [id:id.displayName, name:a.file.name, bytes:a.file.length(), sha256:digest.digest().encodeHex().toString()]
+            }.sort { it.id+':'+it.name }
+            def report=app.layout.buildDirectory.file('reports/native-provenance/runtime-inventory.json').get().asFile
+            report.parentFile.mkdirs()
+            report.text=JsonOutput.prettyPrint(JsonOutput.toJson([components:components,artifacts:files]))+'\n'
+            println "Runtime inventory: ${components.size()} coordinates, ${files.size()} artifacts"
+        }
+    }
+}

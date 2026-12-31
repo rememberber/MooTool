@@ -26,6 +26,7 @@ class ImageSvgWiringPresentationTest {
     fun runWriteSvgFileRoundTrip() {
         val file = Files.createTempFile("svg-out-", ".svg")
         try {
+            Files.delete(file)
             val outcome = ImageSvgWiringPresentation.runWriteSvgFile(file, "<svg/>")
             assertTrue(outcome is ImageSvgWiringPresentation.WriteSvgOutcome.Success)
             assertEquals("<svg/>", Files.readString(file))

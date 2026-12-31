@@ -168,13 +168,32 @@ class EnvEngineTest {
             applyLaunchctl = false,
             osFamily = OsFamily.Mac
         )
-        check(locked.toFile().setWritable(false))
+        if (Files.getFileStore(locked).supportsFileAttributeView("posix")) {
+            check(locked.toFile().setWritable(false))
+        } else {
+            system.writeText("EXISTING=keep\n");Files.setAttribute(system,"dos:readonly",true)
+        }
         val error = assertFailsWith<EnvException> {
             EnvEngine.set(config, EnvPersistScope.System, "SYS_KEY", "nope")
         }
         assertEquals(EnvErrorCode.PERMISSION, error.code)
-        assertFalse(Files.exists(system))
+        if(Files.exists(system)){assertEquals("EXISTING=keep\n",system.readText());Files.setAttribute(system,"dos:readonly",false)}
         val snapshot = EnvEngine.snapshot(config)
-        assertTrue(snapshot.system.isEmpty())
+        assertTrue(snapshot.system.none{it.key=="SYS_KEY"})
+    }
+    @Test fun reviewedScopeConflictAndUniquePrivateBackup() {
+        val root=Files.createTempDirectory("compose-env-reviewed-")
+        val user=root.resolve("environment");user.writeText("export TOKEN='synthetic-old'\n")
+        val config=EnvStoreConfig(user,root.resolve("system"),root.resolve("backup"),root.resolve("shell"),false,false,false,OsFamily.Mac)
+        val reviewed=EnvEngine.snapshot(config)
+        user.writeText("export TOKEN='synthetic-other'\n")
+        assertEquals(EnvErrorCode.CONFLICT,assertFailsWith<EnvException>{EnvEngine.set(config,EnvPersistScope.User,"TOKEN","new",reviewed)}.code)
+        assertTrue(user.readText().contains("synthetic-other"))
+        val first=EnvEngine.set(config,EnvPersistScope.User,"TOKEN","new",EnvEngine.snapshot(config))
+        val second=EnvEngine.delete(config,EnvPersistScope.User,"TOKEN",first.snapshot)
+        assertTrue(first.backupPath!=second.backupPath)
+        assertTrue(java.nio.file.Path.of(first.backupPath!!).readText().contains("synthetic-other"))
+        assertFalse(first.diff.contains("synthetic-other"));assertFalse(first.diff.contains("new"))
+        if(Files.getFileStore(root).supportsFileAttributeView("posix"))assertEquals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),Files.getPosixFilePermissions(user))
     }
 }

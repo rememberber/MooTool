@@ -1,4 +1,5 @@
 package com.rememberber.mootool.next.compose.features.settings
+import com.rememberber.mootool.next.compose.model.ToolId
 
 internal enum class SettingsNavCategory {
     General,
@@ -15,6 +16,7 @@ internal enum class SettingsNavCategory {
     About,
     ;
 
+    fun precisionIcon():ToolId=when(this){ General->ToolId.Variables;Appearance->ToolId.ColorBoard;Layout->ToolId.Mootool;Editor->ToolId.Json;Network->ToolId.Net;Data->ToolId.Hardware;Vault->ToolId.QuickNote;Runtime->ToolId.Java;Ai->ToolId.Protobuf;Tools->ToolId.Reformat;Shortcuts->ToolId.Encode;About->ToolId.Mootool }
     fun storageId(): String = name.lowercase()
 
     /** Electron `settings.category.*` label keys (SettingsWindow nav + content header). */

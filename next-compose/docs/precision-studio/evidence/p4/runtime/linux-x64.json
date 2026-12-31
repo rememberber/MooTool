@@ -1,0 +1,1406 @@
+{
+    "components": [
+        {
+            "group": "androidx.annotation",
+            "name": "annotation-jvm",
+            "version": "1.9.1"
+        },
+        {
+            "group": "androidx.annotation",
+            "name": "annotation",
+            "version": "1.9.1"
+        },
+        {
+            "group": "androidx.arch.core",
+            "name": "core-common",
+            "version": "2.2.0"
+        },
+        {
+            "group": "androidx.collection",
+            "name": "collection-jvm",
+            "version": "1.5.0"
+        },
+        {
+            "group": "androidx.collection",
+            "name": "collection",
+            "version": "1.5.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-annotation-jvm",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-annotation",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-retain-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-retain",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-saveable-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime-saveable",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.compose.runtime",
+            "name": "runtime",
+            "version": "1.12.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-common-jvm",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-common",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-runtime-compose-desktop",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-runtime-compose",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-runtime-desktop",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-runtime",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel-compose-desktop",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel-compose",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel-desktop",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel-savedstate-desktop",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel-savedstate",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.lifecycle",
+            "name": "lifecycle-viewmodel",
+            "version": "2.11.0"
+        },
+        {
+            "group": "androidx.navigationevent",
+            "name": "navigationevent-compose-desktop",
+            "version": "1.1.1"
+        },
+        {
+            "group": "androidx.navigationevent",
+            "name": "navigationevent-compose",
+            "version": "1.1.1"
+        },
+        {
+            "group": "androidx.navigationevent",
+            "name": "navigationevent-desktop",
+            "version": "1.1.1"
+        },
+        {
+            "group": "androidx.navigationevent",
+            "name": "navigationevent",
+            "version": "1.1.1"
+        },
+        {
+            "group": "androidx.savedstate",
+            "name": "savedstate-compose-desktop",
+            "version": "1.4.0"
+        },
+        {
+            "group": "androidx.savedstate",
+            "name": "savedstate-compose",
+            "version": "1.4.0"
+        },
+        {
+            "group": "androidx.savedstate",
+            "name": "savedstate-desktop",
+            "version": "1.4.0"
+        },
+        {
+            "group": "androidx.savedstate",
+            "name": "savedstate",
+            "version": "1.4.0"
+        },
+        {
+            "group": "com.cronutils",
+            "name": "cron-utils",
+            "version": "9.2.1"
+        },
+        {
+            "group": "com.ethlo.time",
+            "name": "itu",
+            "version": "1.14.0"
+        },
+        {
+            "group": "com.fasterxml.jackson.core",
+            "name": "jackson-annotations",
+            "version": "2.22"
+        },
+        {
+            "group": "com.fasterxml.jackson.core",
+            "name": "jackson-core",
+            "version": "2.22.3"
+        },
+        {
+            "group": "com.fasterxml.jackson.core",
+            "name": "jackson-databind",
+            "version": "2.22.3"
+        },
+        {
+            "group": "com.fasterxml.jackson",
+            "name": "jackson-bom",
+            "version": "2.22.3"
+        },
+        {
+            "group": "com.fifesoft",
+            "name": "rsyntaxtextarea",
+            "version": "4.2.0"
+        },
+        {
+            "group": "com.github.javaparser",
+            "name": "javaparser-core",
+            "version": "3.26.4"
+        },
+        {
+            "group": "com.github.oshi",
+            "name": "oshi-core",
+            "version": "6.8.2"
+        },
+        {
+            "group": "com.github.ua-parser",
+            "name": "uap-java",
+            "version": "1.6.1"
+        },
+        {
+            "group": "com.google.code.findbugs",
+            "name": "jsr305",
+            "version": "3.0.2"
+        },
+        {
+            "group": "com.google.code.gson",
+            "name": "gson",
+            "version": "2.8.9"
+        },
+        {
+            "group": "com.google.errorprone",
+            "name": "error_prone_annotations",
+            "version": "2.52.0"
+        },
+        {
+            "group": "com.google.guava",
+            "name": "failureaccess",
+            "version": "1.0.3"
+        },
+        {
+            "group": "com.google.guava",
+            "name": "guava",
+            "version": "33.8.0-jre"
+        },
+        {
+            "group": "com.google.guava",
+            "name": "listenablefuture",
+            "version": "9999.0-empty-to-avoid-conflict-with-guava"
+        },
+        {
+            "group": "com.google.j2objc",
+            "name": "j2objc-annotations",
+            "version": "3.1"
+        },
+        {
+            "group": "com.google.protobuf",
+            "name": "protobuf-java-util",
+            "version": "4.29.3"
+        },
+        {
+            "group": "com.google.protobuf",
+            "name": "protobuf-java",
+            "version": "4.29.3"
+        },
+        {
+            "group": "com.google.zxing",
+            "name": "core",
+            "version": "3.5.4"
+        },
+        {
+            "group": "com.jayway.jsonpath",
+            "name": "json-path",
+            "version": "2.9.0"
+        },
+        {
+            "group": "com.networknt",
+            "name": "json-schema-validator",
+            "version": "3.0.0"
+        },
+        {
+            "group": "com.squareup.okhttp3",
+            "name": "okhttp",
+            "version": "4.12.0"
+        },
+        {
+            "group": "com.squareup.okio",
+            "name": "okio-jvm",
+            "version": "3.6.0"
+        },
+        {
+            "group": "com.squareup.okio",
+            "name": "okio",
+            "version": "3.6.0"
+        },
+        {
+            "group": "commons-logging",
+            "name": "commons-logging",
+            "version": "1.3.4"
+        },
+        {
+            "group": "io.github.java-diff-utils",
+            "name": "java-diff-utils",
+            "version": "4.15"
+        },
+        {
+            "group": "io.modelcontextprotocol.sdk",
+            "name": "mcp-core",
+            "version": "1.1.1"
+        },
+        {
+            "group": "io.modelcontextprotocol.sdk",
+            "name": "mcp-json-jackson3",
+            "version": "1.1.1"
+        },
+        {
+            "group": "io.modelcontextprotocol.sdk",
+            "name": "mcp",
+            "version": "1.1.1"
+        },
+        {
+            "group": "io.projectreactor",
+            "name": "reactor-core",
+            "version": "3.8.7"
+        },
+        {
+            "group": "net.java.dev.jna",
+            "name": "jna-platform",
+            "version": "5.17.0"
+        },
+        {
+            "group": "net.java.dev.jna",
+            "name": "jna",
+            "version": "5.17.0"
+        },
+        {
+            "group": "net.minidev",
+            "name": "accessors-smart",
+            "version": "2.5.2"
+        },
+        {
+            "group": "net.minidev",
+            "name": "json-smart",
+            "version": "2.5.2"
+        },
+        {
+            "group": "org.antlr",
+            "name": "antlr4-runtime",
+            "version": "4.11.1"
+        },
+        {
+            "group": "org.apache.commons",
+            "name": "commons-collections4",
+            "version": "4.4"
+        },
+        {
+            "group": "org.apache.pdfbox",
+            "name": "fontbox",
+            "version": "3.0.4"
+        },
+        {
+            "group": "org.apache.pdfbox",
+            "name": "pdfbox-io",
+            "version": "3.0.4"
+        },
+        {
+            "group": "org.apache.pdfbox",
+            "name": "pdfbox",
+            "version": "3.0.4"
+        },
+        {
+            "group": "org.bouncycastle",
+            "name": "bcprov-jdk18on",
+            "version": "1.85"
+        },
+        {
+            "group": "org.checkerframework",
+            "name": "checker-qual",
+            "version": "3.21.2"
+        },
+        {
+            "group": "org.commonmark",
+            "name": "commonmark-ext-gfm-strikethrough",
+            "version": "0.24.0"
+        },
+        {
+            "group": "org.commonmark",
+            "name": "commonmark-ext-gfm-tables",
+            "version": "0.24.0"
+        },
+        {
+            "group": "org.commonmark",
+            "name": "commonmark-ext-task-list-items",
+            "version": "0.24.0"
+        },
+        {
+            "group": "org.commonmark",
+            "name": "commonmark",
+            "version": "0.24.0"
+        },
+        {
+            "group": "org.jetbrains.androidx.lifecycle",
+            "name": "lifecycle-common",
+            "version": "2.9.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.lifecycle",
+            "name": "lifecycle-runtime-compose-desktop",
+            "version": "2.9.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.lifecycle",
+            "name": "lifecycle-runtime-compose",
+            "version": "2.9.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.lifecycle",
+            "name": "lifecycle-runtime",
+            "version": "2.9.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.navigationevent",
+            "name": "navigationevent-compose-desktop",
+            "version": "1.1.0"
+        },
+        {
+            "group": "org.jetbrains.androidx.navigationevent",
+            "name": "navigationevent-compose",
+            "version": "1.1.0"
+        },
+        {
+            "group": "org.jetbrains.androidx.savedstate",
+            "name": "savedstate-compose-desktop",
+            "version": "1.3.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.savedstate",
+            "name": "savedstate-compose",
+            "version": "1.3.6"
+        },
+        {
+            "group": "org.jetbrains.androidx.savedstate",
+            "name": "savedstate",
+            "version": "1.3.6"
+        },
+        {
+            "group": "org.jetbrains.compose.animation",
+            "name": "animation-core-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.animation",
+            "name": "animation-core",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.animation",
+            "name": "animation-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.animation",
+            "name": "animation",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.desktop",
+            "name": "desktop-jvm-linux-x64",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.desktop",
+            "name": "desktop-jvm",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.desktop",
+            "name": "desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.foundation",
+            "name": "foundation-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.foundation",
+            "name": "foundation-layout-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.foundation",
+            "name": "foundation-layout",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.foundation",
+            "name": "foundation",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.material",
+            "name": "material-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.material",
+            "name": "material-ripple-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.material",
+            "name": "material-ripple",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.material",
+            "name": "material",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.runtime",
+            "name": "runtime-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.runtime",
+            "name": "runtime-saveable-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.runtime",
+            "name": "runtime-saveable",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.runtime",
+            "name": "runtime",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-geometry-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-geometry",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-graphics-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-graphics",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-text-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-text",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-tooling-preview-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-tooling-preview",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-unit-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-unit",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-util-desktop",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui-util",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.compose.ui",
+            "name": "ui",
+            "version": "1.12.0"
+        },
+        {
+            "group": "org.jetbrains.kotlin",
+            "name": "kotlin-stdlib-jdk7",
+            "version": "1.9.10"
+        },
+        {
+            "group": "org.jetbrains.kotlin",
+            "name": "kotlin-stdlib-jdk8",
+            "version": "1.9.10"
+        },
+        {
+            "group": "org.jetbrains.kotlin",
+            "name": "kotlin-stdlib",
+            "version": "2.3.20"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "atomicfu-jvm",
+            "version": "0.28.0"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "atomicfu",
+            "version": "0.28.0"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-coroutines-bom",
+            "version": "1.10.2"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-coroutines-core-jvm",
+            "version": "1.10.2"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-coroutines-core",
+            "version": "1.10.2"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-coroutines-swing",
+            "version": "1.10.2"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-serialization-bom",
+            "version": "1.8.1"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-serialization-core-jvm",
+            "version": "1.8.1"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-serialization-core",
+            "version": "1.8.1"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-serialization-json-jvm",
+            "version": "1.8.1"
+        },
+        {
+            "group": "org.jetbrains.kotlinx",
+            "name": "kotlinx-serialization-json",
+            "version": "1.8.1"
+        },
+        {
+            "group": "org.jetbrains.runtime",
+            "name": "jbr-api",
+            "version": "1.9.0"
+        },
+        {
+            "group": "org.jetbrains.skiko",
+            "name": "skiko-awt-runtime-linux-x64",
+            "version": "0.150.1"
+        },
+        {
+            "group": "org.jetbrains.skiko",
+            "name": "skiko-awt",
+            "version": "0.150.1"
+        },
+        {
+            "group": "org.jetbrains.skiko",
+            "name": "skiko",
+            "version": "0.150.1"
+        },
+        {
+            "group": "org.jetbrains",
+            "name": "annotations",
+            "version": "23.0.0"
+        },
+        {
+            "group": "org.jsoup",
+            "name": "jsoup",
+            "version": "1.23.2"
+        },
+        {
+            "group": "org.jspecify",
+            "name": "jspecify",
+            "version": "1.0.1"
+        },
+        {
+            "group": "org.ow2.asm",
+            "name": "asm",
+            "version": "9.7.1"
+        },
+        {
+            "group": "org.reactivestreams",
+            "name": "reactive-streams",
+            "version": "1.0.4"
+        },
+        {
+            "group": "org.slf4j",
+            "name": "slf4j-api",
+            "version": "2.0.17"
+        },
+        {
+            "group": "org.slf4j",
+            "name": "slf4j-nop",
+            "version": "2.0.17"
+        },
+        {
+            "group": "org.snakeyaml",
+            "name": "snakeyaml-engine",
+            "version": "3.0.1"
+        },
+        {
+            "group": "org.tomlj",
+            "name": "tomlj",
+            "version": "1.1.1"
+        },
+        {
+            "group": "org.xerial",
+            "name": "sqlite-jdbc",
+            "version": "3.49.1.0"
+        },
+        {
+            "group": "org.yaml",
+            "name": "snakeyaml",
+            "version": "2.3"
+        },
+        {
+            "group": "tools.jackson.core",
+            "name": "jackson-core",
+            "version": "3.1.10"
+        },
+        {
+            "group": "tools.jackson.core",
+            "name": "jackson-databind",
+            "version": "3.1.10"
+        },
+        {
+            "group": "tools.jackson.dataformat",
+            "name": "jackson-dataformat-yaml",
+            "version": "3.1.10"
+        },
+        {
+            "group": "tools.jackson",
+            "name": "jackson-bom",
+            "version": "3.1.10"
+        }
+    ],
+    "artifacts": [
+        {
+            "id": "androidx.annotation:annotation-jvm:1.9.1",
+            "name": "annotation-jvm-1.9.1.jar",
+            "bytes": 60577,
+            "sha256": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0"
+        },
+        {
+            "id": "androidx.arch.core:core-common:2.2.0",
+            "name": "core-common-2.2.0.jar",
+            "bytes": 11657,
+            "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41"
+        },
+        {
+            "id": "androidx.collection:collection-jvm:1.5.0",
+            "name": "collection-jvm-1.5.0.jar",
+            "bytes": 877998,
+            "sha256": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341"
+        },
+        {
+            "id": "androidx.compose.runtime:runtime-annotation-jvm:1.12.0",
+            "name": "runtime-annotation-jvm-1.12.0.jar",
+            "bytes": 9379,
+            "sha256": "e291a6ae01ab71a7f48a568ec9744c6bf9b3f46ef72fbcdeb28c3407ae531c5e"
+        },
+        {
+            "id": "androidx.compose.runtime:runtime-desktop:1.12.0",
+            "name": "runtime-desktop-1.12.0.jar",
+            "bytes": 1948637,
+            "sha256": "ed390d7bf7bdba951359d127f4c1ddd223f535f5a6a63078c5c5ac6b6924eb08"
+        },
+        {
+            "id": "androidx.compose.runtime:runtime-retain-desktop:1.12.0",
+            "name": "runtime-retain-desktop-1.12.0.jar",
+            "bytes": 53421,
+            "sha256": "9b7e62a7df333c33eff9e1a6d6c2508a4d8fe4b7a43778075538fe3da4bc4485"
+        },
+        {
+            "id": "androidx.compose.runtime:runtime-saveable-desktop:1.12.0",
+            "name": "runtime-saveable-desktop-1.12.0.jar",
+            "bytes": 53815,
+            "sha256": "069949667409ab6de21053f9fdbff0869ae2a1f70a7212cdb89e7d409fd2552c"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-common-jvm:2.11.0",
+            "name": "lifecycle-common-jvm-2.11.0.jar",
+            "bytes": 65749,
+            "sha256": "e6a66e67b9f63a0fb6344f165c1d872376e5fe6d235bffb138af45122cf452a9"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-runtime-compose-desktop:2.11.0",
+            "name": "lifecycle-runtime-compose-desktop-2.11.0.jar",
+            "bytes": 52000,
+            "sha256": "d5336753ea4d5881ccfb8b0613e034eb241f0d8b4349536df1cd0ec86cf63664"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-runtime-desktop:2.11.0",
+            "name": "lifecycle-runtime-desktop-2.11.0.jar",
+            "bytes": 52884,
+            "sha256": "09f75a4a8d763cee5d6af36f422139a0205d3f6df2e2c5288cae42836f0b36ea"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-viewmodel-compose-desktop:2.11.0",
+            "name": "lifecycle-viewmodel-compose-desktop-2.11.0.jar",
+            "bytes": 34551,
+            "sha256": "1b4c58125c7b3693444f40c8ab76881d17fa74726860c24872a3dec3e0fad34b"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-viewmodel-desktop:2.11.0",
+            "name": "lifecycle-viewmodel-desktop-2.11.0.jar",
+            "bytes": 61420,
+            "sha256": "175c349266ccbb6a2036615725b7066ee3f3319665c98af42206ab3a582a43c3"
+        },
+        {
+            "id": "androidx.lifecycle:lifecycle-viewmodel-savedstate-desktop:2.11.0",
+            "name": "lifecycle-viewmodel-savedstate-desktop-2.11.0.jar",
+            "bytes": 60307,
+            "sha256": "ca21720ce7f370cb21cabb5329b959eda624107ec06282e3bdc92582917b1d27"
+        },
+        {
+            "id": "androidx.navigationevent:navigationevent-compose-desktop:1.1.1",
+            "name": "navigationevent-compose-desktop-1.1.1.jar",
+            "bytes": 31752,
+            "sha256": "1d7d20d7826a2cc63ace9862cddd8a7085a11a3ea2cff258c28b3d58e57f143b"
+        },
+        {
+            "id": "androidx.navigationevent:navigationevent-desktop:1.1.1",
+            "name": "navigationevent-desktop-1.1.1.jar",
+            "bytes": 45586,
+            "sha256": "4c92508d4bd3b9cafb2785e8211057d39ed8465b529660223864a19625cedb5b"
+        },
+        {
+            "id": "androidx.savedstate:savedstate-compose-desktop:1.4.0",
+            "name": "savedstate-compose-desktop-1.4.0.jar",
+            "bytes": 15494,
+            "sha256": "c02a98b0c2b35cdde245c0bfe6e7ff453c7b6d06a5eb8681d25b7f54b874ea48"
+        },
+        {
+            "id": "androidx.savedstate:savedstate-desktop:1.4.0",
+            "name": "savedstate-desktop-1.4.0.jar",
+            "bytes": 82073,
+            "sha256": "e965ed7a011be83a271ac7d82249a776368479ee3a2b07948c3445b51d640856"
+        },
+        {
+            "id": "com.cronutils:cron-utils:9.2.1",
+            "name": "cron-utils-9.2.1.jar",
+            "bytes": 175236,
+            "sha256": "02af0e8b2fe93c9fa6eecf97b53b39faae14c5b996356edb132e9fe620013744"
+        },
+        {
+            "id": "com.ethlo.time:itu:1.14.0",
+            "name": "itu-1.14.0.jar",
+            "bytes": 57633,
+            "sha256": "5cf40ab0cc77828ab2b875b1f3ecd71c8295d7721933476abc2e08fddcea164a"
+        },
+        {
+            "id": "com.fasterxml.jackson.core:jackson-annotations:2.22",
+            "name": "jackson-annotations-2.22.jar",
+            "bytes": 84211,
+            "sha256": "21ddb598807d3a51a876704eb979d9296e1c6a6f47ab1826ff88c6d6a127a2d0"
+        },
+        {
+            "id": "com.fasterxml.jackson.core:jackson-core:2.22.3",
+            "name": "jackson-core-2.22.3.jar",
+            "bytes": 594776,
+            "sha256": "8a501126a385b25841915d839508f8a66e2a0dbc8a6709d055ef3b3e852b094c"
+        },
+        {
+            "id": "com.fasterxml.jackson.core:jackson-databind:2.22.3",
+            "name": "jackson-databind-2.22.3.jar",
+            "bytes": 1709604,
+            "sha256": "556db5439e206114346043f68d200497dc96a0bca62a360a81784092ebd0e0a9"
+        },
+        {
+            "id": "com.fifesoft:rsyntaxtextarea:4.2.0",
+            "name": "rsyntaxtextarea-4.2.0.jar",
+            "bytes": 1414447,
+            "sha256": "421085d0c7a12109b1acc52e91e609ec23928e0ec6f7cfeeae1a2b51425c11cc"
+        },
+        {
+            "id": "com.github.javaparser:javaparser-core:3.26.4",
+            "name": "javaparser-core-3.26.4.jar",
+            "bytes": 1434171,
+            "sha256": "3b2d6c4451b2c675d4f4be10784c5681049529d11f3c4e5936f08ba90dd45c27"
+        },
+        {
+            "id": "com.github.oshi:oshi-core:6.8.2",
+            "name": "oshi-core-6.8.2.jar",
+            "bytes": 1015155,
+            "sha256": "9403c2537ac0dd425e556dfc3434e5d9f9a9547312472f4c27b7ab2673e9e862"
+        },
+        {
+            "id": "com.github.ua-parser:uap-java:1.6.1",
+            "name": "uap-java-1.6.1.jar",
+            "bytes": 62677,
+            "sha256": "ff3e1eb9d807df8bc197950de5d555d1892a7ceed0fdff75b3eb2aa78bbe51c5"
+        },
+        {
+            "id": "com.google.code.findbugs:jsr305:3.0.2",
+            "name": "jsr305-3.0.2.jar",
+            "bytes": 19936,
+            "sha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7"
+        },
+        {
+            "id": "com.google.code.gson:gson:2.8.9",
+            "name": "gson-2.8.9.jar",
+            "bytes": 258075,
+            "sha256": "d3999291855de495c94c743761b8ab5176cfeabe281a5ab0d8e8d45326fd703e"
+        },
+        {
+            "id": "com.google.errorprone:error_prone_annotations:2.52.0",
+            "name": "error_prone_annotations-2.52.0.jar",
+            "bytes": 20729,
+            "sha256": "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4"
+        },
+        {
+            "id": "com.google.guava:failureaccess:1.0.3",
+            "name": "failureaccess-1.0.3.jar",
+            "bytes": 10763,
+            "sha256": "cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb"
+        },
+        {
+            "id": "com.google.guava:guava:33.8.0-jre",
+            "name": "guava-33.8.0-jre.jar",
+            "bytes": 3070217,
+            "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161"
+        },
+        {
+            "id": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+            "name": "listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+            "bytes": 2199,
+            "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99"
+        },
+        {
+            "id": "com.google.j2objc:j2objc-annotations:3.1",
+            "name": "j2objc-annotations-3.1.jar",
+            "bytes": 16762,
+            "sha256": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b"
+        },
+        {
+            "id": "com.google.protobuf:protobuf-java-util:4.29.3",
+            "name": "protobuf-java-util-4.29.3.jar",
+            "bytes": 76479,
+            "sha256": "426bbe64d5beff09458a2b011a65e20db80e3be54034886a329d3732d59c933c"
+        },
+        {
+            "id": "com.google.protobuf:protobuf-java:4.29.3",
+            "name": "protobuf-java-4.29.3.jar",
+            "bytes": 1870554,
+            "sha256": "442db5991a11974d72127353be7d7e7abdf8d943d83b16668cb2e336d7392f54"
+        },
+        {
+            "id": "com.google.zxing:core:3.5.4",
+            "name": "core-3.5.4.jar",
+            "bytes": 610364,
+            "sha256": "71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13"
+        },
+        {
+            "id": "com.jayway.jsonpath:json-path:2.9.0",
+            "name": "json-path-2.9.0.jar",
+            "bytes": 276633,
+            "sha256": "11a9ee6f88bb31f1450108d1cf6441377dec84aca075eb6bb2343be157575bea"
+        },
+        {
+            "id": "com.networknt:json-schema-validator:3.0.0",
+            "name": "json-schema-validator-3.0.0.jar",
+            "bytes": 577482,
+            "sha256": "0181534a1cd73522742119f8c3fdd63c98aa9b6df993718ef566bfc7e065251b"
+        },
+        {
+            "id": "com.squareup.okhttp3:okhttp:4.12.0",
+            "name": "okhttp-4.12.0.jar",
+            "bytes": 789531,
+            "sha256": "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0"
+        },
+        {
+            "id": "com.squareup.okio:okio-jvm:3.6.0",
+            "name": "okio-jvm-3.6.0.jar",
+            "bytes": 359580,
+            "sha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412"
+        },
+        {
+            "id": "commons-logging:commons-logging:1.3.4",
+            "name": "commons-logging-1.3.4.jar",
+            "bytes": 73721,
+            "sha256": "bc2dfe32f1ef06509e6a065144c1adf7b420eabf11a87f30bd127f8faa332016"
+        },
+        {
+            "id": "io.github.java-diff-utils:java-diff-utils:4.15",
+            "name": "java-diff-utils-4.15.jar",
+            "bytes": 75692,
+            "sha256": "964c69e3a23a892db2778ae6806aa1d42f81230032bd8e4982dc8620582ee6b7"
+        },
+        {
+            "id": "io.modelcontextprotocol.sdk:mcp-core:1.1.1",
+            "name": "mcp-core-1.1.1.jar",
+            "bytes": 510499,
+            "sha256": "1ab3270c17acfa4713b82874077595813d7ccb030585a96e8d9a8f4b97647f4f"
+        },
+        {
+            "id": "io.modelcontextprotocol.sdk:mcp-json-jackson3:1.1.1",
+            "name": "mcp-json-jackson3-1.1.1.jar",
+            "bytes": 11541,
+            "sha256": "9545dcfa2bd0aa50b03358fac0502635c1a35c47f21a26bc8f2ff0518d282d9f"
+        },
+        {
+            "id": "io.modelcontextprotocol.sdk:mcp:1.1.1",
+            "name": "mcp-1.1.1.jar",
+            "bytes": 1853,
+            "sha256": "ad4b127b30f28c08df6f8eb93207093ddea6ef797492b2a83655ce71ebd8d919"
+        },
+        {
+            "id": "io.projectreactor:reactor-core:3.8.7",
+            "name": "reactor-core-3.8.7.jar",
+            "bytes": 1938852,
+            "sha256": "9a5f1bfc5ad0416a410ff63beaa279cc30c2da3ae9b111a678c83c99298a1551"
+        },
+        {
+            "id": "net.java.dev.jna:jna-platform:5.17.0",
+            "name": "jna-platform-5.17.0.jar",
+            "bytes": 1378617,
+            "sha256": "b7e3d46c87bad2eb409b0e704916bcd81206168e357312dfddd0e253679cd9e0"
+        },
+        {
+            "id": "net.java.dev.jna:jna:5.17.0",
+            "name": "jna-5.17.0.jar",
+            "bytes": 2002589,
+            "sha256": "b3a9408e7c51e08ef0e3bfcc08f443f6ec0f6191ba8cd7c18d53d2b22e5bdbc0"
+        },
+        {
+            "id": "net.minidev:accessors-smart:2.5.2",
+            "name": "accessors-smart-2.5.2.jar",
+            "bytes": 30358,
+            "sha256": "9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836"
+        },
+        {
+            "id": "net.minidev:json-smart:2.5.2",
+            "name": "json-smart-2.5.2.jar",
+            "bytes": 122358,
+            "sha256": "4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71"
+        },
+        {
+            "id": "org.antlr:antlr4-runtime:4.11.1",
+            "name": "antlr4-runtime-4.11.1.jar",
+            "bytes": 324039,
+            "sha256": "e06c6553c1ccc14d36052ec4b0fc6f13b808cf957b5b1dc3f61bf401996ada59"
+        },
+        {
+            "id": "org.apache.commons:commons-collections4:4.4",
+            "name": "commons-collections4-4.4.jar",
+            "bytes": 751914,
+            "sha256": "1df8b9430b5c8ed143d7815e403e33ef5371b2400aadbe9bda0883762e0846d1"
+        },
+        {
+            "id": "org.apache.pdfbox:fontbox:3.0.4",
+            "name": "fontbox-3.0.4.jar",
+            "bytes": 1642958,
+            "sha256": "2deec6232f5d6d3b31276592d31680ae9722af57d24cb0f76da70e2ba0e99e12"
+        },
+        {
+            "id": "org.apache.pdfbox:pdfbox-io:3.0.4",
+            "name": "pdfbox-io-3.0.4.jar",
+            "bytes": 47608,
+            "sha256": "7a9d4746f2e13a1e22f4efe47fbaf999763caea41748535af93a01eedc50f554"
+        },
+        {
+            "id": "org.apache.pdfbox:pdfbox:3.0.4",
+            "name": "pdfbox-3.0.4.jar",
+            "bytes": 2040044,
+            "sha256": "09a0ff27d6f84a1dc40060cb0a01decf2ad4ef91c36bc91b9836c254be8aae45"
+        },
+        {
+            "id": "org.bouncycastle:bcprov-jdk18on:1.85",
+            "name": "bcprov-jdk18on-1.85.jar",
+            "bytes": 10321819,
+            "sha256": "20af26bf6060bb8005cc2389916812c1e0e998dc48d2ced7131b89461b54cff7"
+        },
+        {
+            "id": "org.checkerframework:checker-qual:3.21.2",
+            "name": "checker-qual-3.21.2.jar",
+            "bytes": 222142,
+            "sha256": "7e8554c902b9b839e61396cfe3a64c84ecabfb8eb652c410bfd8e4f5c1a8ece8"
+        },
+        {
+            "id": "org.commonmark:commonmark-ext-gfm-strikethrough:0.24.0",
+            "name": "commonmark-ext-gfm-strikethrough-0.24.0.jar",
+            "bytes": 13938,
+            "sha256": "7385cb637f04dc4cbda4ddca9c2fcd2af7ac536a50e4c8d2c77f4748bb14bf41"
+        },
+        {
+            "id": "org.commonmark:commonmark-ext-gfm-tables:0.24.0",
+            "name": "commonmark-ext-gfm-tables-0.24.0.jar",
+            "bytes": 23462,
+            "sha256": "b54dc332f931e6d07c2766144c087b08f3693677e368151a67020b4e95bb4b99"
+        },
+        {
+            "id": "org.commonmark:commonmark-ext-task-list-items:0.24.0",
+            "name": "commonmark-ext-task-list-items-0.24.0.jar",
+            "bytes": 9307,
+            "sha256": "9705b53140c68f63136f183e6c90c834e376ae0780e84800f9ec2ea49ecab984"
+        },
+        {
+            "id": "org.commonmark:commonmark:0.24.0",
+            "name": "commonmark-0.24.0.jar",
+            "bytes": 214528,
+            "sha256": "679338e0b7fc15c02d275d598654b01a149893bc28a87992e90123c8d06af25b"
+        },
+        {
+            "id": "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-desktop:2.9.6",
+            "name": "lifecycle-runtime-compose-desktop-2.9.6.jar",
+            "bytes": 452,
+            "sha256": "31c3c4b6dea38f078c46829dee2c43abba2bf8757b7ee8a0f660f31217364898"
+        },
+        {
+            "id": "org.jetbrains.androidx.navigationevent:navigationevent-compose-desktop:1.1.0",
+            "name": "navigationevent-compose-desktop-1.1.0.jar",
+            "bytes": 4677,
+            "sha256": "0514f5d5c14de3b422c48a4eaf1d9dd2ce265041339e4c51ce30db8da1690874"
+        },
+        {
+            "id": "org.jetbrains.androidx.savedstate:savedstate-compose-desktop:1.3.6",
+            "name": "savedstate-compose-desktop-1.3.6.jar",
+            "bytes": 438,
+            "sha256": "0f3d045c5fd7e1301ab6c38cd0778067b0484cf39acac1233be71a723a6a8075"
+        },
+        {
+            "id": "org.jetbrains.compose.animation:animation-core-desktop:1.12.0",
+            "name": "animation-core-desktop-1.12.0.jar",
+            "bytes": 397123,
+            "sha256": "d988b6b7d867146825a9da38e1522fc50580aa14986ab22a8b724fcdcef17875"
+        },
+        {
+            "id": "org.jetbrains.compose.animation:animation-desktop:1.12.0",
+            "name": "animation-desktop-1.12.0.jar",
+            "bytes": 463797,
+            "sha256": "04c0adb196185267173cef50658a3adb2987a4fa0328733ca68f029324e86a09"
+        },
+        {
+            "id": "org.jetbrains.compose.desktop:desktop-jvm:1.12.0",
+            "name": "desktop-jvm-1.12.0.jar",
+            "bytes": 9333,
+            "sha256": "adaea6ec630420712dcfd52a356b46aef603129ca7f76cba204569112fa80e1c"
+        },
+        {
+            "id": "org.jetbrains.compose.foundation:foundation-desktop:1.12.0",
+            "name": "foundation-desktop-1.12.0.jar",
+            "bytes": 4740663,
+            "sha256": "17d39fc8182ab461d7ef52cd98618b489e970b3a48a49b3cd68441a829e1331e"
+        },
+        {
+            "id": "org.jetbrains.compose.foundation:foundation-layout-desktop:1.12.0",
+            "name": "foundation-layout-desktop-1.12.0.jar",
+            "bytes": 679331,
+            "sha256": "57b54c104bae9eea0e90bb26487f8b64ead09a473f1b32cbed8579084f485e7b"
+        },
+        {
+            "id": "org.jetbrains.compose.material:material-desktop:1.12.0",
+            "name": "material-desktop-1.12.0.jar",
+            "bytes": 1474003,
+            "sha256": "0c1dd397b45a7cd830234ddf30d253b586259e726a5cd816cca2e79119a47fa2"
+        },
+        {
+            "id": "org.jetbrains.compose.material:material-ripple-desktop:1.12.0",
+            "name": "material-ripple-desktop-1.12.0.jar",
+            "bytes": 77289,
+            "sha256": "06ac72a5f57b2e724ea129efbc71973a27a9e1ceeb7f568281dcb0d1ef4448fd"
+        },
+        {
+            "id": "org.jetbrains.compose.runtime:runtime-desktop:1.12.0",
+            "name": "runtime-desktop-1.12.0.jar",
+            "bytes": 4865,
+            "sha256": "9a40fb9ac9b98a1b2d8be51ce57dbcf733e768fa06a9e4859a1775cb52bf6806"
+        },
+        {
+            "id": "org.jetbrains.compose.runtime:runtime-saveable-desktop:1.12.0",
+            "name": "runtime-saveable-desktop-1.12.0.jar",
+            "bytes": 4919,
+            "sha256": "d81973dced223d6aea7bf9f6d4ead285494c656ea003b59072babefd25470c7b"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-desktop:1.12.0",
+            "name": "ui-desktop-1.12.0.jar",
+            "bytes": 3713949,
+            "sha256": "a345a0722fce80ae387f8b3c60777492df6051c09537e50c956f789f2c341d00"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-geometry-desktop:1.12.0",
+            "name": "ui-geometry-desktop-1.12.0.jar",
+            "bytes": 61135,
+            "sha256": "2cde44d95ba21654dcced3a3098bdd171b3ef5b17ef7fc6cec0d25983dbc9fa0"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-graphics-desktop:1.12.0",
+            "name": "ui-graphics-desktop-1.12.0.jar",
+            "bytes": 643890,
+            "sha256": "5ae046f0745e4f484f39a0202e5545b8ffdd1930c550a60d76f6c1ca9534eaff"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-text-desktop:1.12.0",
+            "name": "ui-text-desktop-1.12.0.jar",
+            "bytes": 727188,
+            "sha256": "672331d7e1440f2406f6a9b6d3d61475316cf622d0dbbe910e47bdbd69861c38"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-tooling-preview-desktop:1.12.0",
+            "name": "ui-tooling-preview-desktop-1.12.0.jar",
+            "bytes": 27737,
+            "sha256": "19f5005baa27dfbf3f435feed44dfba9c938ba386ac6753d00a67a270cd72231"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-unit-desktop:1.12.0",
+            "name": "ui-unit-desktop-1.12.0.jar",
+            "bytes": 91734,
+            "sha256": "7c4998f1224f241dbe88fa59701d697d598fe8979a4acaed717b8365d4cd9300"
+        },
+        {
+            "id": "org.jetbrains.compose.ui:ui-util-desktop:1.12.0",
+            "name": "ui-util-desktop-1.12.0.jar",
+            "bytes": 23303,
+            "sha256": "bb81e9748c9bcadeaeb99bab647e21442e62e253a3a497a213c68e040cb2b385"
+        },
+        {
+            "id": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.10",
+            "name": "kotlin-stdlib-jdk7-1.9.10.jar",
+            "bytes": 959,
+            "sha256": "ac6361bf9ad1ed382c2103d9712c47cdec166232b4903ed596e8876b0681c9b7"
+        },
+        {
+            "id": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.10",
+            "name": "kotlin-stdlib-jdk8-1.9.10.jar",
+            "bytes": 965,
+            "sha256": "a4c74d94d64ce1abe53760fe0389dd941f6fc558d0dab35e47c085a11ec80f28"
+        },
+        {
+            "id": "org.jetbrains.kotlin:kotlin-stdlib:2.3.20",
+            "name": "kotlin-stdlib-2.3.20.jar",
+            "bytes": 1804720,
+            "sha256": "0ae12504a5040ebaf37703908483420d1a5624dd1d93f357665f8c77c848a01e"
+        },
+        {
+            "id": "org.jetbrains.kotlinx:atomicfu-jvm:0.28.0",
+            "name": "atomicfu-jvm-0.28.0.jar",
+            "bytes": 48578,
+            "sha256": "39576ec46b83412ff7a2909d24cccbba90400e91f9aa67b250309bc0872ecf52"
+        },
+        {
+            "id": "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2",
+            "name": "kotlinx-coroutines-core-jvm-1.10.2.jar",
+            "bytes": 1479317,
+            "sha256": "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+        },
+        {
+            "id": "org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2",
+            "name": "kotlinx-coroutines-swing-1.10.2.jar",
+            "bytes": 8890,
+            "sha256": "02bdb85f20ec08004429abf6887e8d0e40f3ab637d7462f817f0f8abbe7d1eb5"
+        },
+        {
+            "id": "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+            "name": "kotlinx-serialization-core-jvm-1.8.1.jar",
+            "bytes": 391821,
+            "sha256": "3565b6d4d789bf70683c45566944287fc1d8dc75c23d98bd87d01059cc76f2b3"
+        },
+        {
+            "id": "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
+            "name": "kotlinx-serialization-json-jvm-1.8.1.jar",
+            "bytes": 276969,
+            "sha256": "8769e5647557e3700919c32d508f5c5dad53c5d8234cd10846354fbcff14aa24"
+        },
+        {
+            "id": "org.jetbrains.runtime:jbr-api:1.9.0",
+            "name": "jbr-api-1.9.0.jar",
+            "bytes": 50453,
+            "sha256": "7e37284e33b5b304ee6174dcaa92db949b257cc4c8991ca865e7daf5113d8279"
+        },
+        {
+            "id": "org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.1",
+            "name": "skiko-awt-runtime-linux-x64-0.150.1.jar",
+            "bytes": 12346293,
+            "sha256": "920c1cb033abfb79202f9f455fb86491bec5e45c156f186c0125b10fce97e093"
+        },
+        {
+            "id": "org.jetbrains.skiko:skiko-awt:0.150.1",
+            "name": "skiko-awt-0.150.1.jar",
+            "bytes": 1261676,
+            "sha256": "bb610ada28509ebee3a623c0469aff3665689fbec73d118055f3dbf5a37211f5"
+        },
+        {
+            "id": "org.jetbrains:annotations:23.0.0",
+            "name": "annotations-23.0.0.jar",
+            "bytes": 29371,
+            "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05"
+        },
+        {
+            "id": "org.jsoup:jsoup:1.23.2",
+            "name": "jsoup-1.23.2.jar",
+            "bytes": 537806,
+            "sha256": "e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003"
+        },
+        {
+            "id": "org.jspecify:jspecify:1.0.1",
+            "name": "jspecify-1.0.1.jar",
+            "bytes": 3064,
+            "sha256": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66"
+        },
+        {
+            "id": "org.ow2.asm:asm:9.7.1",
+            "name": "asm-9.7.1.jar",
+            "bytes": 126093,
+            "sha256": "8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281"
+        },
+        {
+            "id": "org.reactivestreams:reactive-streams:1.0.4",
+            "name": "reactive-streams-1.0.4.jar",
+            "bytes": 11640,
+            "sha256": "f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28"
+        },
+        {
+            "id": "org.slf4j:slf4j-api:2.0.17",
+            "name": "slf4j-api-2.0.17.jar",
+            "bytes": 69908,
+            "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832"
+        },
+        {
+            "id": "org.slf4j:slf4j-nop:2.0.17",
+            "name": "slf4j-nop-2.0.17.jar",
+            "bytes": 4982,
+            "sha256": "3716f83649ec66161a2edefd4f49df34d1dd1c51cdcf941996c6987260f0a829"
+        },
+        {
+            "id": "org.snakeyaml:snakeyaml-engine:3.0.1",
+            "name": "snakeyaml-engine-3.0.1.jar",
+            "bytes": 299438,
+            "sha256": "0b638c8806112215e02e58e95cbd9e9a69d4bd540991f47553d053919994cc94"
+        },
+        {
+            "id": "org.tomlj:tomlj:1.1.1",
+            "name": "tomlj-1.1.1.jar",
+            "bytes": 179432,
+            "sha256": "383b7c66966c42ee4913ec977a7b6573631866bddc5318ec4a6215b688dd0d6c"
+        },
+        {
+            "id": "org.xerial:sqlite-jdbc:3.49.1.0",
+            "name": "sqlite-jdbc-3.49.1.0.jar",
+            "bytes": 14317659,
+            "sha256": "5c8609d2ca341deb8c6f71778974b5ba4995c7d32d7c7c89d9392a3e72c39291"
+        },
+        {
+            "id": "org.yaml:snakeyaml:2.3",
+            "name": "snakeyaml-2.3.jar",
+            "bytes": 342152,
+            "sha256": "63a76fe66b652360bd4c2c107e6f0258daa7d4bb492008ba8c26fcd230ff9146"
+        },
+        {
+            "id": "tools.jackson.core:jackson-core:3.1.10",
+            "name": "jackson-core-3.1.10.jar",
+            "bytes": 610254,
+            "sha256": "c1afc3d8d6407af45b1c94d251f3f2f5fa5e84326be3e51f920bdad90e9be9b0"
+        },
+        {
+            "id": "tools.jackson.core:jackson-databind:3.1.10",
+            "name": "jackson-databind-3.1.10.jar",
+            "bytes": 1970625,
+            "sha256": "36b85bb4fbc5591650c5dca5870e91aeb842df18bac8dedfbeaf6993f1190a9a"
+        },
+        {
+            "id": "tools.jackson.dataformat:jackson-dataformat-yaml:3.1.10",
+            "name": "jackson-dataformat-yaml-3.1.10.jar",
+            "bytes": 64566,
+            "sha256": "49dcf0e7a39115c10d42961bda775a2b52669d8f7b9b844308fb52f4bd4bf5b0"
+        }
+    ]
+}
