@@ -17,6 +17,7 @@ jobs:
       GH_REPO: rememberber/MooTool
       SOURCE: 2353b55646d7180835d6a507f3d9f2caa9c07808
       TAG: next-compose-v1.0.0
+      RELEASE_ID: "504796955"
       FINGERPRINT: beb582254d284b84cac2cca211e0e536abe83c0a515f2035f308996d17e1be9f
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -67,7 +68,8 @@ jobs:
                       assert target.stat().st_size==item['bytes'] and dig(target)==item['sha256'];expected[target.name]=(target.stat().st_size,dig(target))
           for f in (root/'draft').iterdir():expected[f.name]=(f.stat().st_size,dig(f))
           assert len(expected)==11
-          def release():return json.loads(subprocess.check_output(['gh','api',f'repos/{os.environ["GH_REPO"]}/releases/tags/{os.environ["TAG"]}']))
+          def release():
+              r=json.loads(subprocess.check_output(['gh','api',f'repos/{os.environ["GH_REPO"]}/releases/{os.environ["RELEASE_ID"]}']));assert r['tag_name']==os.environ['TAG'];return r
           def validate(r,complete):
               rows={a['name']:a for a in r['assets']};assert set(rows)<=set(expected) and (not complete or set(rows)==set(expected))
               for name,a in rows.items():assert (a['size'],a['digest'])==(expected[name][0],'sha256:'+expected[name][1]),name
