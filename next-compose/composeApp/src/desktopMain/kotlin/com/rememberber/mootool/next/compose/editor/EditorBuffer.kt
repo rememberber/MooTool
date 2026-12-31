@@ -16,6 +16,7 @@ import com.rememberber.mootool.next.compose.domain.GitDiffDecoration
 import com.rememberber.mootool.next.compose.ui.theme.EditorPalette
 import com.rememberber.mootool.next.compose.ui.theme.toAwtColor
 import org.fife.ui.rsyntaxtextarea.RSyntaxTextArea
+import org.fife.ui.rsyntaxtextarea.RSyntaxDocument
 import org.fife.ui.rsyntaxtextarea.SyntaxConstants
 import org.fife.ui.rsyntaxtextarea.SyntaxScheme
 import org.fife.ui.rsyntaxtextarea.TokenTypes
@@ -29,11 +30,33 @@ data class EditorSnapshot(
     val revision: Long
 )
 
+/** RSTA emits a zero-length synthetic CHANGE after finding an unchanged
+ * last-token type, before its real INSERT. Whole unwrapped single-line loads
+ * already invalidate the complete view via INSERT. Skip only that redundant
+ * notification inside this tightly scoped programmatic operation; tokenization,
+ * actual document events, user edits and undo/redo remain untouched. */
+internal class WholeLineLoadDocument : RSyntaxDocument(SyntaxConstants.SYNTAX_STYLE_NONE) {
+    private var wholeLoad = false
+
+    fun <T> loadWholeLine(block: () -> T): T {
+        check(!wholeLoad)
+        wholeLoad = true
+        return try { block() } finally { wholeLoad = false }
+    }
+
+    override fun fireChangedUpdate(event: DocumentEvent) {
+        if (wholeLoad && event.type == DocumentEvent.EventType.CHANGE &&
+            event.offset == 0 && event.length == 0 && length > 0 &&
+            defaultRootElement.elementCount == 1) return
+        super.fireChangedUpdate(event)
+    }
+}
+
 class EditorBuffer(
     initial: String = "",
     var syntax: String = SyntaxConstants.SYNTAX_STYLE_JSON
 ) {
-    val area: RSyntaxTextArea = RSyntaxTextArea(initial).apply {
+    val area: RSyntaxTextArea = RSyntaxTextArea(WholeLineLoadDocument(), initial, 0, 0).apply {
         syntaxEditingStyle = syntax
         isCodeFoldingEnabled = true
         tabSize = 2
@@ -108,7 +131,11 @@ class EditorBuffer(
         try {
             if (!recordUndo) {
                 undoManager.discardAllEdits()
-                area.text = value
+                val doc = area.document as? WholeLineLoadDocument
+                if (doc != null && !area.lineWrap && value.length >= 256 * 1024 &&
+                    '\n' !in value && '\r' !in value) {
+                    doc.loadWholeLine { area.text = value }
+                } else area.text = value
                 undoManager.discardAllEdits()
             } else {
                 atomicDocument {
