@@ -35,7 +35,7 @@ public final class ComposeRestartUpdate {
     static String directoryKey(Path path)throws IOException {return identity(path).key().toString();}
     static Path rootForLauncher(Path binary,String platform)throws IOException{
         Path root=switch(platform){
-            case "macos-arm64","macos-x64" -> binary.getParent().getParent().getParent();
+            case "macos-arm64" -> binary.getParent().getParent().getParent();
             case "windows-x64" -> binary.getParent();
             case "linux-x64" -> binary.getParent().getParent();
             default -> throw new IOException("Unsupported platform");

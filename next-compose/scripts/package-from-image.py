@@ -32,8 +32,8 @@ def main():
         target,ext="linux-x64","deb"
     elif platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64"):
         target,ext="windows-x64","msi"
-    elif platform.system()=="Darwin" and platform.machine() in ("arm64","x86_64"):
-        target,ext=("macos-arm64" if platform.machine()=="arm64" else "macos-x64"),"dmg"
+    elif platform.system()=="Darwin" and platform.machine()=="arm64":
+        target,ext=("macos-arm64"),"dmg"
     else:raise RuntimeError("Unsupported native packaging host")
     project=Path(__file__).resolve().parents[1]
     version=re.search(r"(?m)^appVersion=(\d+\.\d+\.\d+)$",(project/"gradle.properties").read_text())[1]

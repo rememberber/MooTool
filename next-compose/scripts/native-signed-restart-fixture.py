@@ -15,8 +15,8 @@ root=(args.work_dir.absolute() if args.work_dir else pathlib.Path(tempfile.mkdte
 if args.work_dir: root.mkdir()
 root=root.resolve(strict=True)
 root_identity=capture_root(root)
-if platform.system()=="Darwin" and platform.machine() in ("arm64","x86_64"):
-    current_platform="macos-arm64" if platform.machine()=="arm64" else "macos-x64"; app="MooTool Next Compose.app"; launcher=pathlib.Path("Contents/MacOS/MooTool Next Compose"); app_dir="Contents/app"
+if platform.system()=="Darwin" and platform.machine()=="arm64":
+    current_platform="macos-arm64"; app="MooTool Next Compose.app"; launcher=pathlib.Path("Contents/MacOS/MooTool Next Compose"); app_dir="Contents/app"
 elif platform.system()=="Windows" and platform.machine().lower() in ("amd64","x86_64"):
     current_platform="windows-x64"; app="MooTool Next Compose"; launcher=pathlib.Path("MooTool Next Compose.exe"); app_dir="app"
 elif platform.system()=="Linux" and platform.machine()=="x86_64":
@@ -63,7 +63,7 @@ def case(fail):
     archive=proof/f'MooTool-Next-Compose-{new_version}-{current_platform}-update.zip'
     run(sys.executable,project/'scripts/make-update-archive.py',new,current_platform,archive,'--version',new_version)
     lines=['repository=rememberber/MooTool','product=next-compose',f'tag=next-compose-v{new_version}','commit='+'a'*40,'keyId=mootool-next-compose-ota-v1','dataSchema=1','databaseMigration=2']
-    for target in ['linux-x64','macos-arm64','macos-x64','windows-x64']:
+    for target in ['linux-x64','macos-arm64','windows-x64']:
         filename=f'MooTool-Next-Compose-{new_version}-{target}-update.zip'
         row=[target,filename,str(archive.stat().st_size),digest(archive,'sha256'),digest(archive,'sha512')] if target==current_platform else [target,filename,'1','0'*64,'0'*128]
         lines.append('\t'.join(row))

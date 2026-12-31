@@ -37,7 +37,7 @@ LINUX_COPYRIGHT_CONTENT=(
     "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n\n"
     "Files: *\nCopyright: Copyright (c) 2017 MooTool\nLicense: Unknown\n"
 ).encode("utf-8")
-EXT={"macos-arm64":".dmg","macos-x64":".dmg","linux-x64":".deb","windows-x64":".msi"}
+EXT={"macos-arm64":".dmg","linux-x64":".deb","windows-x64":".msi"}
 
 
 def require(ok,message):
@@ -239,7 +239,7 @@ def comparable_payload(image, installed, platform, mac_resealed=False, version=N
         require((image/"bin"/PACKAGE_NAME).is_file(),"Missing exact source launcher for Linux desktop entry")
     for name in extras:
         f=installed/name
-        marker={"macos-arm64":"Contents/app/.package","macos-x64":"Contents/app/.package","windows-x64":"app/.package","linux-x64":"lib/app/.package"}[platform]
+        marker={"macos-arm64":"Contents/app/.package","windows-x64":"app/.package","linux-x64":"lib/app/.package"}[platform]
         if name==marker:
             allowed={PACKAGE_NAME.encode()} if platform!="linux-x64" else {LINUX_PACKAGE.encode(),PACKAGE_NAME.encode()}
             valid=f.stat().st_size<=128 and f.read_bytes() in allowed
@@ -271,8 +271,8 @@ def main_identity(installed,platform,version):
 
 
 def mac_architecture(root,platform):
-    require(platform in ("macos-arm64","macos-x64"),"Unknown macOS architecture")
-    cpu={"macos-arm64":0x0100000c,"macos-x64":0x01000007}[platform]
+    require(platform in ("macos-arm64",),"Unknown macOS architecture")
+    cpu={"macos-arm64":0x0100000c}[platform]
     name=platform.removeprefix("macos-")
     result={}
     paths=["Contents/MacOS/"+PACKAGE_NAME,"Contents/runtime/Contents/Home/bin/java",

@@ -45,7 +45,7 @@ jobs:
             args=(--expected-public-fingerprint "$PUBLIC_FINGERPRINT")
           fi
           python3 docs/precision-studio/release-preflight/prepare.py "${args[@]}" \
-            --receipt "docs/precision-studio/evidence/p7/four-platform-gate-${CANDIDATE_COMMIT:0:8}.json" \
+            --receipt "docs/precision-studio/evidence/p7/three-platform-gate-${CANDIDATE_COMMIT:0:8}.json" \
             --commit "$CANDIDATE_COMMIT" --version "$CANDIDATE_VERSION" \
             --output "$RUNNER_TEMP/compose-release-preflight"
       - name: Retain compact plan only (not publishable)

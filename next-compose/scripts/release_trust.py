@@ -18,7 +18,7 @@ def source_identity(root):
     if not meta.is_file() or meta.is_symlink() or not public.is_file() or public.is_symlink():raise ValueError('Incomplete stable candidate trust opt-in')
     version=re.search(r'(?m)^appVersion=(\d+\.\d+\.\d+)$',(root/'gradle.properties').read_text())[1]
     candidate=json.loads(meta.read_text()); expected=fingerprint(public.read_bytes())
-    if candidate!={'product':'next-compose','version':version,'keyId':'mootool-next-compose-ota-v1','publicKeySpkiSha256':expected,'mode':'approved-stable-candidate','published':False} or int(version.split('.')[0])<1:raise ValueError('Wrong stable candidate source identity')
+    if candidate!={'product':'next-compose','version':version,'keyId':'mootool-next-compose-ota-v1','publicKeySpkiSha256':expected,'mode':'approved-stable-candidate','published':False,'platforms':['linux-x64','macos-arm64','windows-x64']} or int(version.split('.')[0])<1:raise ValueError('Wrong stable candidate source identity')
     return candidate
 
 def verify_jar(z,expected=None):

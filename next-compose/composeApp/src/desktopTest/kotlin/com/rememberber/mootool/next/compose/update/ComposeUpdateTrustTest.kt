@@ -86,7 +86,7 @@ class ComposeUpdateTrustTest {
     @Test fun exactSignatureAndBothDigests() {
         val bytes = body()
         val release = ComposeUpdateTrust.verify(bytes, sign(bytes), version, "0.8.0", "0.8.0", key.public)
-        assertEquals(4, release.assets().size)
+        assertEquals(3, release.assets().size)
         val file = Files.createTempFile("compose-ota-fixture-", ".zip")
         try {
             Files.write(file, payload)
@@ -96,23 +96,22 @@ class ComposeUpdateTrustTest {
         } finally { Files.deleteIfExists(file) }
     }
 
-    @Test fun macIntelAndArmArchitecturesStayDistinctWithCompleteSignedMatrix() {
-        assertEquals("macos-x64", ComposeUpdateTrust.platform("Mac OS X", "x86_64"))
+    @Test fun rejectsIntelAndRequiresExactlyThreeSupportedSignedPlatforms() {
+        assertFails { ComposeUpdateTrust.platform("Mac OS X", "x86_64") }
         assertEquals("macos-arm64", ComposeUpdateTrust.platform("Mac OS X", "aarch64"))
         val bytes=body()
         val release=ComposeUpdateTrust.verify(bytes,sign(bytes),version,"0.8.0","0.8.0",key.public)
-        assertEquals("macos-x64",release.forPlatform("macos-x64").platform())
-        val incomplete=bytes.decodeToString().lineSequence().filterNot { it.startsWith("macos-x64\t") }.joinToString("\n").toByteArray()
+        assertEquals(setOf("linux-x64","macos-arm64","windows-x64"),release.assets().keys)
+        assertFails { release.forPlatform("macos-x64") }
+        val incomplete=bytes.decodeToString().lineSequence().filterNot { it.startsWith("macos-arm64\t") }.joinToString("\n").toByteArray()
         assertFails { ComposeUpdateTrust.verify(incomplete,sign(incomplete),version,"0.8.0","0.8.0",key.public) }
+        val extra=(bytes.decodeToString()+"macos-x64\tMooTool-Next-Compose-$version-macos-x64-update.zip\t${payload.size}\t${hash("SHA-256")}\t${hash("SHA-512")}\n").toByteArray()
+        assertFails { ComposeUpdateTrust.verify(extra,sign(extra),version,"0.8.0","0.8.0",key.public) }
         val macho=Files.createTempFile("compose-mach-o-arch-", ".bin")
         try {
-            for ((platform,cpu) in listOf("macos-x64" to 0x01000007,"macos-arm64" to 0x0100000c)) {
-                val header=java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                    .putInt(0xfeedfacf.toInt()).putInt(cpu).array()
-                Files.write(macho,header)
-                ComposeUpdateArchive.assertArch(macho,platform)
-                assertFailsWith<java.io.IOException> { ComposeUpdateArchive.assertArch(macho,if(platform=="macos-x64")"macos-arm64" else "macos-x64") }
-            }
+            fun header(cpu:Int)=java.nio.ByteBuffer.allocate(64).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(0xfeedfacf.toInt()).putInt(cpu).array()
+            Files.write(macho,header(0x0100000c));ComposeUpdateArchive.assertArch(macho,"macos-arm64")
+            Files.write(macho,header(0x01000007));assertFailsWith<java.io.IOException> { ComposeUpdateArchive.assertArch(macho,"macos-arm64") }
         } finally { Files.deleteIfExists(macho) }
     }
 

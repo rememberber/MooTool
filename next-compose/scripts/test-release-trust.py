@@ -9,7 +9,7 @@ class TrustTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); self.assertIsNone(source_identity(root)); public=root/'composeApp/src/desktopMain/resources'/RESOURCE; public.parent.mkdir(parents=True);public.write_bytes(a)
             with self.assertRaises(ValueError):source_identity(root)
-            (root/'gradle.properties').write_text('appVersion=1.0.0\n'); meta={'product':'next-compose','version':'1.0.0','keyId':'mootool-next-compose-ota-v1','publicKeySpkiSha256':expected,'mode':'approved-stable-candidate','published':False};(root/'release-candidate.json').write_text(json.dumps(meta));self.assertEqual(source_identity(root),meta)
+            (root/'gradle.properties').write_text('appVersion=1.0.0\n'); meta={'product':'next-compose','version':'1.0.0','keyId':'mootool-next-compose-ota-v1','publicKeySpkiSha256':expected,'mode':'approved-stable-candidate','published':False,'platforms':['linux-x64','macos-arm64','windows-x64']};(root/'release-candidate.json').write_text(json.dumps(meta));self.assertEqual(source_identity(root),meta)
             public.write_bytes(b);
             with self.assertRaises(ValueError):source_identity(root)
         for payload in (a,b,None):

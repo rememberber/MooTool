@@ -3,7 +3,7 @@
 import argparse, hashlib, os, pathlib, platform, re, stat, subprocess, zipfile
 
 PORTABLE=re.compile(r"[A-Za-z0-9_.,+@() {}=\[\]$!%#&~-]+")
-PLATFORMS=("macos-arm64","macos-x64","windows-x64","linux-x64")
+PLATFORMS=("macos-arm64","windows-x64","linux-x64")
 
 def safe(relative):
     for component in relative.split("/"):
@@ -55,7 +55,7 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("app",type=pathlib.Path);p.add_argument("platform",choices=PLATFORMS);p.add_argument("output",type=pathlib.Path);p.add_argument("--version",required=True);args=p.parse_args()
     app=args.app.resolve(strict=True)
     if args.platform.startswith("macos"):
-        expected="arm64" if args.platform=="macos-arm64" else "x86_64"
+        expected="arm64"
         if platform.system()!="Darwin" or platform.machine()!=expected:
             raise ValueError("Native macOS signature verification requires the exact target architecture")
         # Source must already be sealed before creation. The updater checks the

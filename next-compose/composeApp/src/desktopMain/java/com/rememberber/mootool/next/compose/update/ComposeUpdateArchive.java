@@ -93,19 +93,19 @@ public final class ComposeUpdateArchive {
     }
 
     public static Path launcher(Path root,String platform){return switch(platform){
-        case "macos-arm64","macos-x64" -> root.resolve("Contents/MacOS/MooTool Next Compose");
+        case "macos-arm64" -> root.resolve("Contents/MacOS/MooTool Next Compose");
         case "windows-x64" -> root.resolve("MooTool Next Compose.exe");
         case "linux-x64" -> root.resolve("bin/MooTool Next Compose");
         default -> throw new IllegalArgumentException("Unsupported platform");
     };}
     public static Path embeddedJava(Path root,String platform){return switch(platform){
-        case "macos-arm64","macos-x64" -> root.resolve("Contents/runtime/Contents/Home/bin/java");
+        case "macos-arm64" -> root.resolve("Contents/runtime/Contents/Home/bin/java");
         case "windows-x64" -> root.resolve("runtime/bin/java.exe");
         case "linux-x64" -> root.resolve("lib/runtime/bin/java");
         default -> throw new IllegalArgumentException("Unsupported platform");
     };}
     public static Path appDirectory(Path root,String platform){return switch(platform){
-        case "macos-arm64","macos-x64" -> root.resolve("Contents/app");
+        case "macos-arm64" -> root.resolve("Contents/app");
         case "windows-x64" -> root.resolve("app");
         case "linux-x64" -> root.resolve("lib/app");
         default -> throw new IllegalArgumentException("Unsupported platform");
@@ -181,10 +181,11 @@ public final class ComposeUpdateArchive {
         }
     }
     static void assertArch(Path file,String platform)throws IOException{
+        if(!ComposeUpdateTrust.PLATFORMS.contains(platform))throw new IOException("Unsupported Compose update platform");
         try(RandomAccessFile in=new RandomAccessFile(file.toFile(),"r")){
             byte[] header=new byte[64];in.readFully(header);ByteBuffer little=ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
             if(platform.startsWith("macos")){
-                if(little.getInt(0)!=0xfeedfacf||little.getInt(4)!=(platform.equals("macos-arm64")?0x0100000c:0x01000007))throw new IOException("Wrong Mach-O architecture");
+                if(little.getInt(0)!=0xfeedfacf||little.getInt(4)!=(0x0100000c))throw new IOException("Wrong Mach-O architecture");
             }else if(platform.equals("linux-x64")){
                 if(header[0]!=0x7f||header[1]!='E'||header[2]!='L'||header[3]!='F'||header[4]!=2||header[5]!=1||little.getShort(18)!=62)throw new IOException("Wrong ELF architecture");
             }else if(platform.equals("windows-x64")){

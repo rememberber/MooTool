@@ -18,7 +18,7 @@ def require(value,message):
     if not value:raise ValueError(message)
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--platform",required=True,choices=("macos-arm64","macos-x64","linux-x64","windows-x64"))
+    p=argparse.ArgumentParser(); p.add_argument("--platform",required=True,choices=("macos-arm64","linux-x64","windows-x64"))
     p.add_argument("--commit",required=True); p.add_argument("--report",required=True,type=pathlib.Path); p.add_argument("--media-dir",type=pathlib.Path,help="Fresh directory retaining verified unsigned installer and OTA"); a=p.parse_args()
     root=pathlib.Path(__file__).resolve().parents[1]
     require(re.fullmatch(r"[0-9a-f]{40}",a.commit),"Invalid commit")
@@ -101,7 +101,7 @@ def main():
         if a.platform=="windows-x64":
             report["windowsBrandIcon"]=verify_pe_icon(image/"MooTool Next Compose.exe",root)
         if installer_report is not None:
-            if a.platform in ("linux-x64","windows-x64","macos-arm64","macos-x64"):
+            if a.platform in ("linux-x64","windows-x64","macos-arm64",):
                 snapshot=native/f"{a.platform}-prepackage-image.json"
                 snapshot_bytes=snapshot.read_bytes()
                 require(json.loads(snapshot_bytes)=={k:list(v) for k,v in image_inventory(image).items()},

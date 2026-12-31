@@ -71,15 +71,16 @@ if (auditIntelRuntime) require(osName.contains("mac") &&
 val desktopNative = when {
     auditIntelRuntime -> libs.compose.desktop.macos.x64
     osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> libs.compose.desktop.macos.arm64
-    osName.contains("mac") -> libs.compose.desktop.macos.x64
-    osName.contains("win") -> libs.compose.desktop.windows.x64
-    else -> libs.compose.desktop.linux.x64
+    osName.contains("mac") -> error("Intel macOS is not a supported Compose 1.0.0 build target")
+    osName.contains("win") && osArch in setOf("amd64", "x86_64") -> libs.compose.desktop.windows.x64
+    osName.contains("linux") && osArch in setOf("amd64", "x86_64") -> libs.compose.desktop.linux.x64
+    else -> error("Unsupported Compose 1.0.0 build target")
 }
 
 val runtimeLockPlatform = when {
     auditIntelRuntime -> "macos-x64"
     osName.contains("mac") && (osArch == "aarch64" || osArch == "arm64") -> "macos-arm64"
-    osName.contains("mac") -> "macos-x64"
+    osName.contains("mac") -> error("Intel macOS is not a supported Compose 1.0.0 build target")
     osName.contains("win") -> "windows-x64"
     else -> "linux-x64"
 }

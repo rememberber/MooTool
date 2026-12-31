@@ -15,7 +15,7 @@ public final class ComposeUpdateTrust {
     public static final String MANIFEST="next-compose-update-manifest.txt", SIGNATURE=MANIFEST+".sig";
     public static final String KEY_ID="mootool-next-compose-ota-v1";
     static final byte[] DOMAIN="mootool-next-compose-update-v1\n".getBytes(StandardCharsets.US_ASCII);
-    public static final Set<String> PLATFORMS=Set.of("macos-arm64","macos-x64","windows-x64","linux-x64");
+    public static final Set<String> PLATFORMS=Set.of("macos-arm64","windows-x64","linux-x64");
     public static final long MAX_ARCHIVE=512L*1024*1024;
     public static final int MAX_MANIFEST=8192, COMPATIBLE_DATA_SCHEMA=1, COMPATIBLE_DATABASE_MIGRATION=2;
     private ComposeUpdateTrust(){}
@@ -45,7 +45,6 @@ public final class ComposeUpdateTrust {
         boolean x64=Set.of("amd64","x86_64").contains(arch.toLowerCase(Locale.ROOT));
         os=os.toLowerCase(Locale.ROOT);
         if(os.contains("mac")&&arm)return "macos-arm64";
-        if(os.contains("mac")&&x64)return "macos-x64";
         if(os.contains("windows")&&x64)return "windows-x64";
         if(os.contains("linux")&&x64)return "linux-x64";
         throw new IllegalArgumentException("Unsupported update platform");
@@ -72,7 +71,7 @@ public final class ComposeUpdateTrust {
         }catch(IOException|IllegalArgumentException e){throw new GeneralSecurityException("Invalid independent next-compose trust root",e);}
     }
     public static boolean trustConfigured(){try{pinnedKey();return true;}catch(GeneralSecurityException e){return false;}}
-    /** Signature verified before decoding. Canonical ASCII LF, exact repository/product/tag/key, four unique platform rows. */
+    /** Signature verified before decoding. Canonical ASCII LF, exact repository/product/tag/key, three unique supported platform rows. */
     public static Manifest verify(byte[] body,byte[] signature,String expected,String current,String acceptedFloor,PublicKey key) throws IOException,GeneralSecurityException {
         if(body==null||signature==null||body.length>MAX_MANIFEST||signature.length!=64)throw new IOException("Invalid manifest size");
         String version=stableVersion(expected);
@@ -81,10 +80,10 @@ public final class ComposeUpdateTrust {
         if(!verifier.verify(signature))throw new SignatureException("Invalid next-compose signature");
         for(byte b:body){if((b&255)>127||((b&255)<32&&b!='\n'&&b!='\t'))throw new IOException("Noncanonical manifest");}
         String[] lines=new String(body,StandardCharsets.US_ASCII).split("\n",-1);
-        if(lines.length!=12||!lines[0].equals("repository="+REPOSITORY)||!lines[1].equals("product="+ProductIdentity.PRODUCT_ID)||
-           !lines[2].equals("tag="+tag(version))||!lines[3].matches("commit=[0-9a-f]{40}")||!lines[4].equals("keyId="+KEY_ID)||!lines[5].equals("dataSchema="+COMPATIBLE_DATA_SCHEMA)||!lines[6].equals("databaseMigration="+COMPATIBLE_DATABASE_MIGRATION)||!lines[11].isEmpty())throw new IOException("Wrong next-compose manifest identity");
+        if(lines.length!=11||!lines[0].equals("repository="+REPOSITORY)||!lines[1].equals("product="+ProductIdentity.PRODUCT_ID)||
+           !lines[2].equals("tag="+tag(version))||!lines[3].matches("commit=[0-9a-f]{40}")||!lines[4].equals("keyId="+KEY_ID)||!lines[5].equals("dataSchema="+COMPATIBLE_DATA_SCHEMA)||!lines[6].equals("databaseMigration="+COMPATIBLE_DATABASE_MIGRATION)||!lines[10].isEmpty())throw new IOException("Wrong next-compose manifest identity");
         Map<String,Asset> assets=new TreeMap<>();
-        for(int i=7;i<11;i++){
+        for(int i=7;i<10;i++){
             var parts=lines[i].split("\t",-1);
             if(parts.length!=5||!parts[2].matches("[1-9][0-9]{0,9}"))throw new IOException("Invalid asset metadata");
             try{

@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 /** Re-open verified downloads without contacting the network, using only the independently pinned key. */
 public final class ComposeUpdateCache {
     static final String OWNER="next-compose-verified-cache-v1\n";
-    private static final Pattern NAME=Pattern.compile("MooTool-Next-Compose-([0-9]+[.][0-9]+[.][0-9]+)-(macos-arm64|macos-x64|windows-x64|linux-x64)-update[.]zip");
+    private static final Pattern NAME=Pattern.compile("MooTool-Next-Compose-([0-9]+[.][0-9]+[.][0-9]+)-(macos-arm64|windows-x64|linux-x64)-update[.]zip");
     private ComposeUpdateCache(){}
     public record Cached(ComposeUpdateDownload.VerifiedRelease release,ComposeUpdateTrust.Asset asset,Path archive){}
     static boolean owned(Path root,Path dir)throws IOException {

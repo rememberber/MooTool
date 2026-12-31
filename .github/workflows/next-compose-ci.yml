@@ -34,8 +34,6 @@ jobs:
         include:
           - runner: macos-15
             platform: macos-arm64
-          - runner: macos-15-intel
-            platform: macos-x64
           - runner: ubuntu-latest
             platform: linux-x64
           - runner: windows-latest
