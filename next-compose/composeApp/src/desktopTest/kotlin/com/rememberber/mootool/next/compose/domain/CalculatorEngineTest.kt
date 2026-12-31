@@ -37,4 +37,13 @@ class CalculatorEngineTest {
         assertFailsWith<CalculatorException> { CalculatorEngine.convertBase("", 10, 16) }
         assertFailsWith<CalculatorException> { CalculatorEngine.convertBase("2", 2, 10) }
     }
+    @Test fun `exact big integer decimal and bounded nonterminating division`() {
+        assertEquals("9007199254740994",CalculatorEngine.evaluateExpression("9007199254740993+1"))
+        assertEquals("0.3",CalculatorEngine.evaluateExpression("0.1+0.2"))
+        assertEquals("0.125",CalculatorEngine.evaluateExpression("1/8"))
+        assertEquals("0.3333333333333333333333333333333333",CalculatorEngine.evaluateExpression("1/3"))
+        assertFailsWith<CalculatorException>{CalculatorEngine.convertBase("1".repeat(4934),10,2)}
+        assertFailsWith<CalculatorException>{CalculatorEngine.convertBase("10",10,7)}
+        assertFailsWith<CalculatorException>{CalculatorEngine.gcd("1".repeat(CalculatorEngine.MAX_INTEGER_DIGITS+2),"2")}
+    }
 }

@@ -32,7 +32,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":null}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":null}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -84,7 +84,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":null,"json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":null,"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -135,7 +135,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":null,"json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":null,"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -177,7 +177,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":null,"json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":null,"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -220,7 +220,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":null}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":null}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -277,7 +277,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":null}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":null}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -324,7 +324,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -377,7 +377,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":null}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":null}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -425,7 +425,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -472,7 +472,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -518,7 +518,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -564,7 +564,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -611,7 +611,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -671,7 +671,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -732,7 +732,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -793,7 +793,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -853,7 +853,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -911,7 +911,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -968,7 +968,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -1025,7 +1025,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -1086,7 +1086,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -1143,7 +1143,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -1200,7 +1200,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)
@@ -1260,7 +1260,7 @@ class AiIntegrationVaultMcpConnectionTest {
             val accessFile = McpLaunchResolver.accessFile(directories).also { path ->
                 path.parent.createDirectories()
                 path.writeText(
-                    """{"version":1,"notes":"${notesRoot.toRealPath()}","json":"${jsonRoot.toRealPath()}"}""",
+                    """{"version":1,"notes":${kotlinx.serialization.json.JsonPrimitive(notesRoot.toRealPath().toString())},"json":${kotlinx.serialization.json.JsonPrimitive(jsonRoot.toRealPath().toString())}}""",
                 )
             }
             val launch = desktopTestMcpLaunch(accessFile)

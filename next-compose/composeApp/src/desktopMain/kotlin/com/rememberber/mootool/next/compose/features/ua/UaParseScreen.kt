@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,12 @@ import androidx.compose.ui.unit.sp
 import com.rememberber.mootool.next.compose.app.AppContainer
 import com.rememberber.mootool.next.compose.domain.UaEngine
 import com.rememberber.mootool.next.compose.domain.UaWiringPresentation
+import com.rememberber.mootool.next.compose.ui.components.IoTwoPaneRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.testTag
 import com.rememberber.mootool.next.compose.domain.UaException
 import com.rememberber.mootool.next.compose.domain.UaHistoryMetadata
 import com.rememberber.mootool.next.compose.domain.UaHistoryRestore
@@ -85,6 +92,9 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
     }
 
 
+    LaunchedEffect(Unit) {
+        if (session.result == null && session.source == UaEngine.presets.first().second && !session.busy) parseSource(container, session, false) { refresh() }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
         val minPane = 300f
@@ -101,6 +111,7 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("ua.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"), onClick = { session.invalidate(); session.notice = ""; refresh() })
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
@@ -110,23 +121,17 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                 }
             )
         }
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .mooToolShell(p5 = true, endBorder = false)
-        ) {
-        Row(Modifier.fillMaxSize()) {
+        IoTwoPaneRow(container, settings, ToolId.UaParse.id, 300f, 300f, 0.45f,
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),
+            left = {
             Column(
                 Modifier
-                    .width(leftWidth.dp)
-                    .widthIn(min = 300.dp)
-                    .fillMaxHeight()
+                    .fillMaxSize()
                     .padding(start = 22.dp, end = 14.dp, top = 14.dp, bottom = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(container.t("ua.input"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(container.t("ua.inference"), color=colors.textMuted,fontSize=11.sp)
                 MooTextField(
                     session.source,
                     {
@@ -138,18 +143,17 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     singleLine = false,
-                    borderless = true
+                    borderless = true, fieldModifier = Modifier.testTag("ua-source")
                 )
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth().mooUaParseBar(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    androidx.compose.foundation.layout.Box {
                         MooButton(
                             container.t("ua.preset"),
                             onClick = { presetOpen = true },
-                            modifier = Modifier.fillMaxWidth(),
                             p5Toolbar = true
                         )
                         MooMenu(expanded = presetOpen, onDismissRequest = { presetOpen = false }) {
@@ -171,6 +175,7 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                         },
                         p5Toolbar = true
                     )
+                    MooButton(container.t("common.action.copy"), enabled=session.source.isNotEmpty(), p5Toolbar=true, onClick={session.notice=copyText(session.source,container);refresh()})
                     MooButton(
                         container.t("common.action.clear"),
                         onClick = {
@@ -184,24 +189,19 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                     MooButton(
                         container.t("ua.parse"),
                         prominent = true,
-                        enabled = UaWiringPresentation.parseActionEnabled(session.source),
+                        enabled = !session.busy && UaWiringPresentation.parseActionEnabled(session.source),
                         onClick = {
-                            parseSource(container, session)
-                            refresh()
+                            parseSource(container, session) { refresh() }
                         },
                         p5Toolbar = true
                     )
                 }
             }
-            VerticalPaneHandle(
-                onDelta = { container.setPaneSize(ToolId.UaParse.id, 0, leftWidth + it, 1) },
-                onReset = { container.setPaneSize(ToolId.UaParse.id, 0, defaultLeft, 1) }
-            )
+            },
+            right = {
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .widthIn(min = 300.dp)
-                    .fillMaxHeight()
+                    .fillMaxSize()
                     .background(colors.borderSoft)
                     .padding(1.dp)
                     .verticalScroll(rememberScrollState())
@@ -212,13 +212,13 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                     MooButton(
                         container.t("time.copy"),
                         onClick = {
-                            val text = session.result?.let { resultCodec.encodeToString(it) } ?: session.source
+                            val text = session.result?.let { resultCodec.encodeToString(it) }.orEmpty()
                             session.notice = copyText(text, container)
                             refresh()
                         },
                         p5Toolbar = true,
                         enabled = UaWiringPresentation.copyResultActionEnabled(
-                            session.result?.let { resultCodec.encodeToString(it) } ?: session.source,
+                            session.result?.let { resultCodec.encodeToString(it) }.orEmpty(),
                         ),
                     )
                 }
@@ -239,8 +239,7 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
                     }
                 }
             }
-        }
-        }
+            }, stackWhenNarrow = true)
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.statusBar).mooStatusBarBackground().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -273,28 +272,34 @@ fun UaParseScreen(container: AppContainer, detached: Boolean) {
 
 private val resultCodec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-private fun parseSource(container: AppContainer, session: UaSession) {
-    when (val outcome = UaWiringPresentation.runParse(session.source)) {
-        is UaWiringPresentation.ParseOutcome.Success -> {
-            val result = outcome.result
-            session.result = result
-            session.error = ""
-            session.notice = container.t("ua.parse")
-            container.toastSuccess(session.notice)
-            container.history.save(
-                ToolId.UaParse.id,
-                container.t("ua.title"),
-                container.t("ua.title"),
-                session.source,
-                resultCodec.encodeToString(result),
-                UaHistoryMetadata.encode(),
-            )
-        }
-        is UaWiringPresentation.ParseOutcome.Failure -> {
-            val error = outcome.error
-            session.notice = ""
-            val message = if ((error as? UaException)?.code == "empty") container.t("ua.empty") else (error.message ?: container.t("ua.empty"))
-            notifyUaFailure(container, session, message, error)
+private fun parseSource(container: AppContainer, session: UaSession, saveHistory: Boolean = true, onChanged: () -> Unit) {
+    val request = session.begin() ?: return
+    session.error = ""
+    session.notice = container.t("common.processing")
+    onChanged()
+    container.scope.launch {
+        val outcome = UaWiringPresentation.runParse(request.source)
+        withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            when (outcome) {
+                is UaWiringPresentation.ParseOutcome.Success -> {
+                    session.result = outcome.result
+                    session.error = ""
+                    session.notice = if (saveHistory) container.t("ua.parse") else ""
+                    if (saveHistory) {
+                        container.toastSuccess(session.notice)
+                        container.history.save(ToolId.UaParse.id, container.t("ua.title"), container.t("ua.title"),
+                            request.source, resultCodec.encodeToString(outcome.result), UaHistoryMetadata.encode())
+                    }
+                }
+                is UaWiringPresentation.ParseOutcome.Failure -> {
+                    session.notice = ""
+                    val error = outcome.error
+                    val message = if ((error as? UaException)?.code == "empty") container.t("ua.empty") else (error.message ?: container.t("ua.empty"))
+                    notifyUaFailure(container, session, message, error)
+                }
+            }
+            onChanged()
         }
     }
 }

@@ -3,6 +3,8 @@ package com.rememberber.mootool.next.compose.features.time
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -137,7 +139,7 @@ fun TimeConvertScreen(container: AppContainer, detached: Boolean, active: Boolea
                     zones.forEach { zone ->
                         MooMenuItem(onClick = {
                             session.zone = zone
-                            session.localTime = TimeEngine.formatLocalTime(nowMillis, zone)
+                            session.notice = ""
                             session.error = ""
                             zoneMenuOpen = false
                             refresh()
@@ -147,24 +149,23 @@ fun TimeConvertScreen(container: AppContainer, detached: Boolean, active: Boolea
                     }
                 }
             }
-            Row(
-                Modifier.mooTimeQuickZones(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                TimeEngine.quickTimezones.forEach { (zone, label) ->
+        }
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal=22.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                TimeEngine.quickTimezones.forEach { (zone, _) ->
+                    val label = zone.substringAfterLast('/').replace('_',' ') + " " + TimeEngine.formatTimezoneLabel(zone,nowMillis).substringAfter("GMT").removeSuffix(")")
                     MooButton(
                         label,
                         primary = session.zone == zone,
+                        modifier = Modifier.testTag("time-zone-" + zone.replace('/','-')),
                         onClick = {
                             session.zone = zone
-                            session.localTime = TimeEngine.formatLocalTime(nowMillis, zone)
+                            session.notice = ""
                             session.error = ""
                             refresh()
                         },
                         p5Toolbar = true
                     )
                 }
-            }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSoft))
 
@@ -180,6 +181,7 @@ fun TimeConvertScreen(container: AppContainer, detached: Boolean, active: Boolea
                         session.onUserInput { session.timestamp = it; session.error = "" }
                         refresh()
                     },
+                    fieldModifier = Modifier.testTag("time-timestamp"),
                     modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
                         if (!event.blockedByIme() && event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                             convertToLocal(container, session, refresh = { refresh() })
@@ -238,6 +240,7 @@ fun TimeConvertScreen(container: AppContainer, detached: Boolean, active: Boolea
                         session.onUserInput { session.localTime = it; session.error = "" }
                         refresh()
                     },
+                    fieldModifier = Modifier.testTag("time-local"),
                     modifier = Modifier.weight(1f).onPreviewKeyEvent { event ->
                         if (!event.blockedByIme() && event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
                             convertToTimestamp(container, session, refresh = { refresh() })
@@ -295,24 +298,28 @@ private fun CurrentBand(container: AppContainer, session: TimeSession, nowMillis
     val colors = MooTheme.colors
     val currentTimestamp = (nowMillis / 1000).toString()
     val currentLocal = TimeEngine.formatLocalTime(nowMillis, session.zone)
-    Row(
-        modifier = Modifier.fillMaxWidth().mooTimeCurrentBand().background(colors.surfaceSubtle)
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Text(container.t("time.current"), color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            TimeValue(container, container.t("time.timestamp"), currentTimestamp, Modifier.weight(0.8f)) {
-                copyField(container, session, currentTimestamp, onChanged)
-            }
-            TimeValue(container, "${container.t("time.localTime")} · ${session.zone}", currentLocal, Modifier.weight(1.2f)) {
-                copyField(container, session, currentLocal, onChanged)
+    BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surfaceSubtle).padding(horizontal=22.dp,vertical=12.dp)) {
+        val current: @Composable () -> Unit = {
+            Text(container.t("time.current"),color=colors.textMuted,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+        }
+        val controls: @Composable () -> Unit = {
+            Row(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically) {
+                MooButton(container.t("time.clock"),onClick={session.clockOpen=true;onChanged()},p5Toolbar=true)
+                MooStatusPill(TimeEngine.formatTimezoneLabel(session.zone,nowMillis))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            MooButton(container.t("time.clock"), onClick = { session.clockOpen = true; onChanged() }, p5Toolbar = true)
-            MooStatusPill(TimeEngine.formatTimezoneLabel(session.zone, nowMillis))
+        if (maxWidth.value < 650f) Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            current()
+            TimeValue(container,container.t("time.timestamp"),currentTimestamp,Modifier.fillMaxWidth()){copyField(container,session,currentTimestamp,onChanged)}
+            TimeValue(container,"${container.t("time.localTime")} · ${session.zone}",currentLocal,Modifier.fillMaxWidth()){copyField(container,session,currentLocal,onChanged)}
+            controls()
+        } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            current()
+            Row(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                TimeValue(container,container.t("time.timestamp"),currentTimestamp,Modifier.weight(0.8f)){copyField(container,session,currentTimestamp,onChanged)}
+                TimeValue(container,"${container.t("time.localTime")} · ${session.zone}",currentLocal,Modifier.weight(1.2f)){copyField(container,session,currentLocal,onChanged)}
+            }
+            controls()
         }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(colors.borderSoft))
@@ -437,6 +444,8 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
         "dst-gap" -> container.t("time.error.dstGap")
         "dst-overlap" -> container.t("time.error.dstOverlap")
         "invalid-local-time" -> container.t("time.error.localTime")
+        "precision" -> container.t("time.error.precision")
+        "invalid-zone" -> container.t("time.error.zone")
         else -> container.t("time.error.timestamp")
     }
 }

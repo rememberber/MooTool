@@ -170,6 +170,37 @@ class CodeRunEngineTest {
     }
 
     @Test
+    fun aggregateBoundUtf8AndPreStartCancellation() {
+        assertEquals(listOf("", "", "hello"), CodeRunEngine.parseArguments("\"\" '' hello"))
+        val temp = Files.createTempDirectory("mootool-compose-runtime-cap-")
+        try {
+            val paths = CodeRunPaths(java = javaBin)
+            val cancelled = CodeRunEngine.run(CodeRunInput("cancel-pre-start", CodeRuntime.Java, "class Main {}"), paths, temp, cancelRequested = { true })
+            assertTrue(cancelled.cancelled)
+            assertEquals(CodeRunErrorCode.ABORTED, cancelled.errorCode)
+            Files.list(temp).use { assertEquals(0L, it.count()) }
+            val utf = CodeRunEngine.run(CodeRunInput("utf8-split-test", CodeRuntime.Java, """
+                class Main { public static void main(String[] args) throws Exception {
+                    byte[] bytes = "中文🙂".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    for (byte b : bytes) { System.out.write(b); System.out.flush(); Thread.sleep(8); }
+                } }
+            """.trimIndent()), paths, temp)
+            assertEquals(0, utf.exitCode)
+            assertEquals("中文🙂", utf.stdout)
+            CodeRunEngine.maxOutputBytes = 16384
+            val bound = CodeRunEngine.run(CodeRunInput("shared-cap-test", CodeRuntime.Java, """
+                class Main { public static void main(String[] args) throws Exception {
+                    Thread t = new Thread(() -> { for (int i=0;i<5000;i++) System.err.print("abcdefghij"); });
+                    t.start(); for (int i=0;i<5000;i++) System.out.print("0123456789"); t.join();
+                } }
+            """.trimIndent()), paths, temp)
+            assertTrue(bound.truncated)
+            assertTrue(bound.stdout.toByteArray().size + bound.stderr.toByteArray().size <= 16384)
+            Files.list(temp).use { assertEquals(0L, it.count()) }
+        } finally { temp.toFile().deleteRecursively() }
+    }
+
+    @Test
     fun optionalRuntimesPrintFortyTwoWhenInstalled() {
         val temp = Files.createTempDirectory("mootool-compose-runtime-opt-")
         try {

@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +82,7 @@ import com.rememberber.mootool.next.compose.ui.workbench.onUserInput
 import com.rememberber.mootool.next.compose.ui.chooseFileWithExportDirectory
 import com.rememberber.mootool.next.compose.ui.persistToolsExportDirectory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import java.io.File
@@ -90,7 +92,7 @@ fun CryptoScreen(container: AppContainer, detached: Boolean) {
     val session = remember {
         container.sessionManager.cryptoSession(container.settings.value.tools.randomStringLength)
     }
-    DismissModalOverlaysOnDispose(container, ToolId.Crypto) { session.dismissModalOverlays() }
+    DismissModalOverlaysOnDispose(container, ToolId.Crypto) { session.invalidate();session.dismissModalOverlays() }
     val revision by container.sessionManager.revision.collectAsState()
     val settings by container.settings.collectAsState()
     val colors = MooTheme.colors
@@ -144,6 +146,7 @@ fun CryptoScreen(container: AppContainer, detached: Boolean) {
         MooToolTabsRow {
             CryptoTab.entries.forEach { tab ->
                 MooToolTab(container.t(tabTitleKey(tab)), selected = session.tab == tab, onClick = {
+                    session.invalidate()
                     session.tab = tab
                     session.error = ""
                     refresh()
@@ -151,10 +154,10 @@ fun CryptoScreen(container: AppContainer, detached: Boolean) {
             }
         }
         when (session.tab) {
-            CryptoTab.Symmetric -> SymmetricPanel(container, session, settings, Modifier.weight(1f).fillMaxWidth()) { refresh() }
+            CryptoTab.Symmetric -> SymmetricPanel(container, session, settings, scope, Modifier.weight(1f).fillMaxWidth()) { refresh() }
             CryptoTab.Asymmetric -> AsymmetricPanel(container, session, settings, scope, Modifier.weight(1f).fillMaxWidth()) { refresh() }
             CryptoTab.Digest -> DigestPanel(container, session, scope, Modifier.weight(1f).fillMaxWidth()) { refresh() }
-            CryptoTab.Base -> BasePanel(container, session, settings, Modifier.weight(1f).fillMaxWidth()) { refresh() }
+            CryptoTab.Base -> BasePanel(container, session, settings, scope, Modifier.weight(1f).fillMaxWidth()) { refresh() }
             CryptoTab.Random -> RandomPanel(container, session, Modifier.weight(1f).fillMaxWidth()) { refresh() }
         }
         Row(
@@ -167,6 +170,7 @@ fun CryptoScreen(container: AppContainer, detached: Boolean) {
                 fontSize = 12.sp
             )
             Spacer(Modifier.weight(1f))
+            if(session.busy)MooButton(container.t("common.cancel"),onClick={session.invalidate();session.notice=container.t("common.cancel");refresh()})
             if (detached) Text("detached", color = colors.textSecondary, fontSize = 12.sp)
         }
         }
@@ -187,96 +191,47 @@ fun CryptoScreen(container: AppContainer, detached: Boolean) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SymmetricPanel(
-    container: AppContainer,
-    session: CryptoSession,
-    settings: AppSettings,
-    modifier: Modifier,
-    onChanged: () -> Unit
-) {
-    val colors = MooTheme.colors
-    val keyLength = CryptoEngine.symmetricKeyUtf8Length(session.symAlgorithm, session.symKey)
-    Column(modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(container.t("crypto.algorithm"), color = colors.textSecondary, fontSize = 12.sp)
-            CompactChoice(
-                current = session.symAlgorithm,
-                options = SymmetricAlgorithm.entries,
-                label = { it.name },
-                onSelect = {
-                    session.symAlgorithm = it
-                    session.error = ""
-                    onChanged()
-                }
-            )
-            Text(container.t("crypto.key"), color = colors.textSecondary, fontSize = 12.sp)
-            MooTextField(
-                session.symKey,
-                { session.onUserInput { session.symKey = it; session.error = ""; onChanged() } },
-                modifier = Modifier.width(220.dp)
-            )
-            Text(container.t("crypto.keyHint"), color = colors.textMuted, fontSize = 10.sp)
-            Text(
-                container.t(
-                    "crypto.keyBytes",
-                    mapOf("current" to keyLength.current.toString(), "required" to keyLength.required.toString())
-                ),
-                color = if (keyLength.valid) colors.textMuted else colors.warning,
-                fontSize = 10.sp
-            )
+    container:AppContainer,session:CryptoSession,settings:AppSettings,scope:kotlinx.coroutines.CoroutineScope,
+    modifier:Modifier,onChanged:()->Unit
+){
+    val colors=MooTheme.colors
+    val keyLength=CryptoEngine.symmetricKeyUtf8Length(session.symAlgorithm,session.symKey)
+    Column(modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(container.t("crypto.algorithm"),color=colors.textSecondary,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+            CompactChoice(current=session.symAlgorithm,options=SymmetricAlgorithm.entries,label={when(it){SymmetricAlgorithm.AES_GCM->"AES-256-GCM";SymmetricAlgorithm.AES_EXACT->"AES-ECB";SymmetricAlgorithm.AES->"AES-ECB (Classic)";SymmetricAlgorithm.DES->"DES-ECB";SymmetricAlgorithm.SM4->"SM4-ECB"}},onSelect={session.invalidate();session.symAlgorithm=it;session.symCipher="";session.error="";onChanged()})
+            Text(container.t("crypto.key"),color=colors.textSecondary,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
+            MooTextField(session.symKey,{if(it.length<=1024)session.onUserInput{session.symKey=it;session.error="";onChanged()}},modifier=Modifier.width(180.dp),visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),fieldModifier=Modifier.testTag("crypto-symmetric-key"))
         }
-        IoThreePaneRow(
-            container = container,
-            settings = settings,
-            paneKey = "crypto-symmetric",
-            middleRatio = 0.28f,
-            minRight = 240f,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            left = {
-                LabeledField(session, container.t("crypto.plainText"), session.symPlain, { session.symPlain = it; session.error = ""; onChanged() }, Modifier.fillMaxSize())
-            },
-            middle = {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    MooButton(
-                        container.t("crypto.encrypt"),
-                        prominent = true,
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.canSymmetricCrypt(keyLength.valid),
-                        onClick = {
-                        runCrypto(container, session, "symmetric", "encrypt", session.symAlgorithm.name, session.symPlain) {
-                            session.symCipher = CryptoEngine.symmetricEncrypt(session.symAlgorithm, session.symPlain, session.symKey)
-                            session.symCipher
-                        }
-                        onChanged()
-                    })
-                    MooButton(
-                        container.t("crypto.decrypt"),
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.canSymmetricCrypt(keyLength.valid),
-                        onClick = {
-                        runCrypto(container, session, "symmetric", "decrypt", session.symAlgorithm.name, session.symCipher) {
-                            session.symPlain = CryptoEngine.symmetricDecrypt(session.symAlgorithm, session.symCipher, session.symKey)
-                            session.symPlain
-                        }
-                        onChanged()
-                    })
-                    MooButton(
-                        container.t("crypto.copy"),
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.cipherCopyActionEnabled(session.symCipher),
-                        onClick = { session.notice = copyText(session.symCipher, container); onChanged() },
-                    )
-                }
-            },
-            right = {
-                LabeledField(session, container.t("crypto.cipherText"), session.symCipher, { session.symCipher = it; session.error = ""; onChanged() }, Modifier.fillMaxSize())
-            }
-        )
+        Text(container.t(when(session.symAlgorithm){SymmetricAlgorithm.AES_GCM->"crypto.gcmHint";SymmetricAlgorithm.AES_EXACT->"crypto.exactHint";else->"crypto.legacyHint"}),color=colors.textMuted,fontSize=11.sp)
+        Text(container.t("crypto.privacyHint"),color=colors.textMuted,fontSize=10.sp)
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(7.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            MooButton(container.t("crypto.encrypt"),modifier=Modifier.testTag("crypto-symmetric-encrypt"),prominent=true,p5Toolbar=true,enabled=keyLength.valid&&!session.busy,onClick={
+                val algorithm=session.symAlgorithm;val input=session.symPlain;val key=session.symKey
+                runCryptoAsync(container,session,scope,"symmetric","encrypt",algorithm.name,onChanged,{CryptoEngine.symmetricEncrypt(algorithm,input,key)}){session.symCipher=it}
+            })
+            MooButton(container.t("crypto.decrypt"),modifier=Modifier.testTag("crypto-symmetric-decrypt"),p5Toolbar=true,enabled=keyLength.valid&&!session.busy&&session.symCipher.isNotEmpty(),onClick={
+                val algorithm=session.symAlgorithm;val input=session.symCipher;val key=session.symKey
+                runCryptoAsync(container,session,scope,"symmetric","decrypt",algorithm.name,onChanged,{CryptoEngine.symmetricDecrypt(algorithm,input,key)}){session.symPlain=it}
+            })
+            MooButton(container.t("crypto.copy"),p5Toolbar=true,enabled=session.symCipher.isNotEmpty(),onClick={session.notice=copyText(session.symCipher,container);onChanged()})
+            MooButton(container.t("common.clear"),p5Toolbar=true,onClick={session.invalidate();session.symPlain="";session.symCipher="";session.symKey="";session.error="";session.notice="";onChanged()})
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+            val input: @Composable ()->Unit={Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(container.t("crypto.plainText"),color=colors.textMuted,fontSize=11.sp)
+                MooTextField(session.symPlain,{if(it.length<=4*1024*1024)session.onUserInput{session.symPlain=it;session.error="";onChanged()}},modifier=Modifier.weight(1f).fillMaxWidth(),singleLine=false,mono=true,fieldModifier=Modifier.testTag("crypto-symmetric-input"))
+            }}
+            val output: @Composable ()->Unit={Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text(container.t("crypto.cipherText"),color=colors.textMuted,fontSize=11.sp)
+                MooTextField(session.symCipher,{if(it.length<=4*1024*1024)session.onUserInput{session.symCipher=it;session.error="";onChanged()}},modifier=Modifier.weight(1f).fillMaxWidth(),singleLine=false,mono=true,fieldModifier=Modifier.testTag("crypto-symmetric-output"))
+            }}
+            if(maxWidth.value<620f){Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(6.dp)){Column(Modifier.weight(1f).fillMaxWidth()){input()};Column(Modifier.weight(1f).fillMaxWidth()){output()}}}
+            else IoTwoPaneRow(container,settings,"crypto-symmetric",240f,240f,0.5f,Modifier.fillMaxSize(),input,output)
+        }
     }
 }
 
@@ -297,63 +252,39 @@ private fun AsymmetricPanel(
             CompactChoice(
                 current = session.asymAlgorithm,
                 options = AsymmetricAlgorithm.entries,
-                label = { it.name },
+                label = { when(it){AsymmetricAlgorithm.RSA_OAEP->"RSA OAEP / SHA-256";AsymmetricAlgorithm.RSA->"RSA PKCS#1 v1.5 (legacy)";AsymmetricAlgorithm.SM2->"SM2 C1C3C2"} },
                 onSelect = {
-                    session.asymAlgorithm = it
+                    session.invalidate();session.asymAlgorithm = it
                     session.error = ""
                     onChanged()
                 }
             )
             MooButton(
-                if (session.asymBusy) container.t("common.processing") else container.t("crypto.generateKeyPair"),
+                if ((session.asymBusy||session.busy)) container.t("common.processing") else container.t("crypto.generateKeyPair"),
                 prominent = true,
                 p5Toolbar = true,
-                enabled = CryptoWiringPresentation.canGenerateKeyPair(session.asymBusy),
+                enabled = CryptoWiringPresentation.canGenerateKeyPair((session.asymBusy||session.busy)),
                 onClick = {
-                    session.asymBusy = true
-                    session.error = ""
-                    session.notice = container.t("common.processing")
-                    onChanged()
-                    scope.launch(Dispatchers.Default) {
-                        val result = runCatching { CryptoEngine.generateAsymmetricKeyPair(session.asymAlgorithm) }
-                        kotlinx.coroutines.withContext(Dispatchers.Swing) {
-                            session.asymBusy = false
-                            result.onSuccess { pair ->
-                                session.publicKey = pair.publicKey
-                                session.privateKey = pair.privateKey
-                                session.notice = container.t("crypto.keyGenerated")
-                                container.toastSuccess(container.t("crypto.keyGenerated"))
-                                session.error = ""
-                            }.onFailure { error ->
-                                session.notice = ""
-                                notifyCryptoFailure(container, session, messageFor(container, error), error)
-                            }
-                            onChanged()
-                        }
+                    val algorithm=session.asymAlgorithm
+                    runCryptoAsync(container,session,scope,"asymmetric","generate",algorithm.name,onChanged,{CryptoEngine.generateAsymmetricKeyPair(algorithm)}){
+                        session.publicKey=it.publicKey;session.privateKey=it.privateKey;session.notice=container.t("crypto.keyGenerated")
                     }
                 }
             )
             MooButton(
                 container.t("crypto.restorePublicKey"),
                 p5Toolbar = true,
-                enabled = CryptoWiringPresentation.canRestorePublicKey(session.privateKey, session.asymBusy),
+                enabled = CryptoWiringPresentation.canRestorePublicKey(session.privateKey, (session.asymBusy||session.busy)),
                 onClick = {
-                    session.error = ""
-                    runCatching {
-                        CryptoEngine.deriveAsymmetricPublicKey(session.asymAlgorithm, session.privateKey)
-                    }.onSuccess { restored ->
-                        session.publicKey = restored
-                        session.notice = container.t("crypto.publicKeyRestored")
-                        container.toastSuccess(container.t("crypto.publicKeyRestored"))
-                    }.onFailure { error ->
-                        session.notice = ""
-                        notifyCryptoFailure(container, session, messageFor(container, error), error)
+                    val algorithm=session.asymAlgorithm;val key=session.privateKey
+                    runCryptoAsync(container,session,scope,"asymmetric","derive",algorithm.name,onChanged,{CryptoEngine.deriveAsymmetricPublicKey(algorithm,key)}){
+                        session.publicKey=it;session.notice=container.t("crypto.publicKeyRestored")
                     }
-                    onChanged()
                 }
             )
         }
-        val asymKeys = CryptoEngine.asymmetricKeyStatus(session.asymAlgorithm, session.publicKey, session.privateKey)
+        Text(container.t("crypto.privacyHint"),color=colors.textMuted,fontSize=10.sp)
+        val asymKeys = remember(session.asymAlgorithm,session.publicKey,session.privateKey){CryptoEngine.asymmetricKeyStatus(session.asymAlgorithm, session.publicKey, session.privateKey)}
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 container.t(if (asymKeys.publicReady) "crypto.asymPublicReady" else "crypto.asymPublicMissing"),
@@ -366,7 +297,7 @@ private fun AsymmetricPanel(
                 fontSize = 10.sp
             )
             when (session.asymAlgorithm) {
-                AsymmetricAlgorithm.RSA -> asymKeys.rsaModulusBits?.let { bits ->
+                AsymmetricAlgorithm.RSA,AsymmetricAlgorithm.RSA_OAEP -> asymKeys.rsaModulusBits?.let { bits ->
                     Text(
                         container.t("crypto.rsaBits", mapOf("bits" to bits.toString())),
                         color = colors.textMuted,
@@ -406,10 +337,10 @@ private fun AsymmetricPanel(
             defaultLeftFraction = 0.5f,
             modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
             left = {
-                LabeledField(session, container.t("crypto.publicKey"), session.publicKey, { session.publicKey = it; onChanged() }, Modifier.fillMaxSize().height(140.dp))
+                LabeledField(session, container.t("crypto.publicKey"), session.publicKey, { if(it.length<=16384){session.publicKey = it; onChanged()} }, Modifier.fillMaxSize().height(140.dp))
             },
             right = {
-                LabeledField(session, container.t("crypto.privateKey"), session.privateKey, { session.privateKey = it; onChanged() }, Modifier.fillMaxSize().height(140.dp))
+                LabeledField(session, container.t("crypto.privateKey"), session.privateKey, { if(it.length<=16384){session.privateKey = it; onChanged()} }, Modifier.fillMaxSize().height(140.dp))
             }
         )
         Row(Modifier.fillMaxWidth().heightIn(min = 160.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -424,25 +355,19 @@ private fun AsymmetricPanel(
             MooButton(
                 container.t("crypto.publicEncrypt"),
                 p5Toolbar = true,
-                enabled = CryptoWiringPresentation.publicEncryptActionEnabled(asymKeys, session.asymBusy),
+                enabled = CryptoWiringPresentation.publicEncryptActionEnabled(asymKeys, (session.asymBusy||session.busy)),
                 onClick = {
-                runCrypto(container, session, "asymmetric", "publicEncrypt", session.asymAlgorithm.name, session.asymPlain) {
-                    session.asymCipher = CryptoEngine.asymmetricEncrypt(session.asymAlgorithm, session.asymPlain, session.publicKey)
-                    session.asymCipher
-                }
-                onChanged()
+                val alg=session.asymAlgorithm;val input=session.asymPlain;val key=session.publicKey
+                runCryptoAsync(container,session,scope,"asymmetric","publicEncrypt",alg.name,onChanged,{CryptoEngine.asymmetricEncrypt(alg,input,key)}){session.asymCipher=it}
             },
             )
             MooButton(
                 container.t("crypto.privateDecrypt"),
                 p5Toolbar = true,
-                enabled = CryptoWiringPresentation.privateDecryptActionEnabled(asymKeys, session.asymBusy),
+                enabled = CryptoWiringPresentation.privateDecryptActionEnabled(asymKeys, (session.asymBusy||session.busy)),
                 onClick = {
-                runCrypto(container, session, "asymmetric", "privateDecrypt", session.asymAlgorithm.name, session.asymCipher) {
-                    session.asymPlain = CryptoEngine.asymmetricDecrypt(session.asymAlgorithm, session.asymCipher, session.privateKey)
-                    session.asymPlain
-                }
-                onChanged()
+                val alg=session.asymAlgorithm;val input=session.asymCipher;val key=session.privateKey
+                runCryptoAsync(container,session,scope,"asymmetric","privateDecrypt",alg.name,onChanged,{CryptoEngine.asymmetricDecrypt(alg,input,key)}){session.asymPlain=it}
             },
             )
             MooButton(
@@ -450,43 +375,32 @@ private fun AsymmetricPanel(
                 enabled = CryptoWiringPresentation.privateEncryptActionEnabled(
                     session.asymAlgorithm,
                     asymKeys,
-                    session.asymBusy,
+                    (session.asymBusy||session.busy),
                 ),
                 p5Toolbar = true,
                 onClick = {
-                runCrypto(container, session, "asymmetric", "privateEncrypt", "RSA", session.asymPlain) {
-                    if (session.asymAlgorithm != AsymmetricAlgorithm.RSA) throw CryptoException("rsa-only", container.t("crypto.rsaOnly"))
-                    session.asymCipher = CryptoEngine.privateEncrypt(session.asymPlain, session.privateKey)
-                    session.asymCipher
-                }
-                onChanged()
+                val input=session.asymPlain;val key=session.privateKey
+                runCryptoAsync(container,session,scope,"asymmetric","privateEncrypt","RSA",onChanged,{CryptoEngine.privateEncrypt(input,key)}){session.asymCipher=it}
             })
             MooButton(
                 container.t("crypto.publicDecrypt"),
                 enabled = CryptoWiringPresentation.publicDecryptActionEnabled(
                     session.asymAlgorithm,
                     asymKeys,
-                    session.asymBusy,
+                    (session.asymBusy||session.busy),
                 ),
                 p5Toolbar = true,
                 onClick = {
-                runCrypto(container, session, "asymmetric", "publicDecrypt", "RSA", session.asymCipher) {
-                    if (session.asymAlgorithm != AsymmetricAlgorithm.RSA) throw CryptoException("rsa-only", container.t("crypto.rsaOnly"))
-                    session.asymPlain = CryptoEngine.publicDecrypt(session.asymCipher, session.publicKey)
-                    session.asymPlain
-                }
-                onChanged()
+                val input=session.asymCipher;val key=session.publicKey
+                runCryptoAsync(container,session,scope,"asymmetric","publicDecrypt","RSA",onChanged,{CryptoEngine.publicDecrypt(input,key)}){session.asymPlain=it}
             })
             MooButton(
                 container.t("crypto.sign"),
                 p5Toolbar = true,
-                enabled = CryptoWiringPresentation.signActionEnabled(asymKeys, session.asymBusy),
+                enabled = CryptoWiringPresentation.signActionEnabled(asymKeys, (session.asymBusy||session.busy)),
                 onClick = {
-                runCrypto(container, session, "asymmetric", "sign", session.asymAlgorithm.name, session.asymPlain) {
-                    session.asymCipher = CryptoEngine.signContent(session.asymAlgorithm, session.asymPlain, session.privateKey, session.publicKey)
-                    session.asymCipher
-                }
-                onChanged()
+                val alg=session.asymAlgorithm;val input=session.asymPlain;val key=session.privateKey;val pub=session.publicKey
+                runCryptoAsync(container,session,scope,"asymmetric","sign",alg.name,onChanged,{CryptoEngine.signContent(alg,input,key,pub)}){session.asymCipher=it}
             },
             )
             MooButton(
@@ -496,25 +410,14 @@ private fun AsymmetricPanel(
                     asymKeys,
                     session.asymPlain,
                     session.asymCipher,
-                    session.asymBusy,
+                    (session.asymBusy||session.busy),
                 ),
                 onClick = {
-                session.error = ""
-                runCatching {
-                    CryptoEngine.verifySignature(session.asymAlgorithm, session.asymPlain, session.asymCipher, session.publicKey)
-                }.onSuccess { valid ->
-                    val notice = container.t(if (valid) "crypto.verified" else "crypto.notVerified")
-                    session.notice = notice
-                    if (valid) {
-                        container.toastSuccess(notice)
-                    } else {
-                        notifyCryptoVerifyFailure(container, session, container.t("crypto.notVerified"))
-                    }
-                }.onFailure { error ->
-                    session.notice = ""
-                    notifyCryptoFailure(container, session, messageFor(container, error), error)
+                val alg=session.asymAlgorithm;val input=session.asymPlain;val sig=session.asymCipher;val key=session.publicKey
+                runCryptoAsync(container,session,scope,"asymmetric","verify",alg.name,onChanged,{CryptoEngine.verifySignature(alg,input,sig,key)}){
+                    val notice=container.t(if(it)"crypto.verified" else "crypto.notVerified")
+                    session.notice=notice;if(it)container.toastSuccess(notice)else notifyCryptoVerifyFailure(container,session,notice)
                 }
-                onChanged()
             })
             MooButton(
                 container.t("crypto.copy"),
@@ -549,22 +452,13 @@ private fun DigestPanel(
                 options = DigestAlgorithm.entries,
                 label = { digestLabel(it) },
                 onSelect = {
-                    session.digestAlgorithm = it
+                    session.invalidate();session.digestAlgorithm = it
                     onChanged()
                 }
             )
-            MooButton(container.t("crypto.textDigest"), prominent = true, p5Toolbar = true, onClick = {
-                runCrypto(container, session, "digest", "text", digestLabel(session.digestAlgorithm), session.digestInput) {
-                    when (val outcome = CryptoWiringPresentation.runDigestText(session.digestAlgorithm, session.digestInput)) {
-                        is CryptoWiringPresentation.DigestOutcome.Success -> {
-                            session.digestOutput = outcome.output
-                            session.digestFileName = ""
-                            outcome.output
-                        }
-                        is CryptoWiringPresentation.DigestOutcome.Failure -> throw outcome.error
-                    }
-                }
-                onChanged()
+            MooButton(container.t("crypto.textDigest"), prominent = true, p5Toolbar = true, enabled=!session.busy, onClick = {
+                val algorithm=session.digestAlgorithm;val input=session.digestInput
+                runCryptoAsync(container,session,scope,"digest","text",digestLabel(algorithm),onChanged,{CryptoEngine.digestText(algorithm,input)}){session.digestOutput=it;session.digestFileName=""}
             })
             MooButton(container.t("crypto.fileDigest"), p5Toolbar = true, onClick = {
                 val file = chooseFileWithExportDirectory(
@@ -576,7 +470,7 @@ private fun DigestPanel(
             })
             SelectedFileName(session.digestFileName, Modifier.weight(1f, fill = false))
         }
-        LabeledField(session, container.t("crypto.digestInput"), session.digestInput, { session.digestInput = it; onChanged() }, Modifier.weight(1f).fillMaxWidth())
+        LabeledField(session, container.t("crypto.digestInput"), session.digestInput, { session.invalidate();session.digestInput = it; onChanged() }, Modifier.weight(1f).fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(container.t("crypto.digestResult"), color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(session.digestOutput.ifEmpty { "—" }, color = colors.textBody, fontSize = 11.sp, modifier = Modifier.weight(1f))
@@ -592,79 +486,30 @@ private fun DigestPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BasePanel(
-    container: AppContainer,
-    session: CryptoSession,
-    settings: AppSettings,
-    modifier: Modifier,
-    onChanged: () -> Unit
-) {
-    Column(modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(container.t("crypto.algorithm"), color = MooTheme.colors.textSecondary, fontSize = 12.sp)
-            CompactChoice(
-                current = session.baseAlgorithm,
-                options = BaseAlgorithm.entries,
-                label = { it.name },
-                onSelect = {
-                    session.baseAlgorithm = it
-                    onChanged()
-                }
-            )
+private fun BasePanel(container:AppContainer,session:CryptoSession,settings:AppSettings,scope:kotlinx.coroutines.CoroutineScope,modifier:Modifier,onChanged:()->Unit){
+    val colors=MooTheme.colors
+    Column(modifier.fillMaxSize().padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            CompactChoice(current=session.baseAlgorithm,options=BaseAlgorithm.entries,label={it.name},onSelect={session.invalidate();session.baseAlgorithm=it;onChanged()})
+            MooButton(container.t("crypto.encode"),prominent=true,enabled=!session.busy&&session.basePlain.isNotEmpty(),onClick={
+                val algorithm=session.baseAlgorithm;val input=session.basePlain
+                runCryptoAsync(container,session,scope,"base","encode",algorithm.name,onChanged,{CryptoEngine.encodeBase(algorithm,input)}){session.baseCipher=it}
+            })
+            MooButton(container.t("crypto.decode"),enabled=!session.busy&&session.baseCipher.isNotEmpty(),onClick={
+                val algorithm=session.baseAlgorithm;val input=session.baseCipher
+                runCryptoAsync(container,session,scope,"base","decode",algorithm.name,onChanged,{CryptoEngine.decodeBase(algorithm,input)}){session.basePlain=it}
+            })
+            MooButton(container.t("crypto.copy"),enabled=session.baseCipher.isNotEmpty(),onClick={session.notice=copyText(session.baseCipher,container);onChanged()})
         }
-        IoThreePaneRow(
-            container = container,
-            settings = settings,
-            paneKey = "crypto-base",
-            middleRatio = 0.28f,
-            minRight = 240f,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            left = {
-                LabeledField(session, container.t("crypto.plainText"), session.basePlain, { session.basePlain = it; onChanged() }, Modifier.fillMaxSize())
-            },
-            middle = {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    MooButton(
-                        container.t("crypto.encode"),
-                        prominent = true,
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.encodeBaseActionEnabled(session.basePlain),
-                        onClick = {
-                        runCrypto(container, session, "base", "encode", session.baseAlgorithm.name, session.basePlain) {
-                            session.baseCipher = CryptoEngine.encodeBase(session.baseAlgorithm, session.basePlain)
-                            session.baseCipher
-                        }
-                        onChanged()
-                    },
-                    )
-                    MooButton(
-                        container.t("crypto.decode"),
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.decodeBaseActionEnabled(session.baseCipher),
-                        onClick = {
-                        runCrypto(container, session, "base", "decode", session.baseAlgorithm.name, session.baseCipher) {
-                            session.basePlain = CryptoEngine.decodeBase(session.baseAlgorithm, session.baseCipher)
-                            session.basePlain
-                        }
-                        onChanged()
-                    })
-                    MooButton(
-                        container.t("crypto.copy"),
-                        p5Toolbar = true,
-                        enabled = CryptoWiringPresentation.cipherCopyActionEnabled(session.baseCipher),
-                        onClick = { session.notice = copyText(session.baseCipher, container); onChanged() },
-                    )
-                }
-            },
-            right = {
-                LabeledField(session, session.baseAlgorithm.name, session.baseCipher, { session.baseCipher = it; onChanged() }, Modifier.fillMaxSize())
-            }
-        )
+        Text(container.t("crypto.privacyHint"),color=colors.textMuted,fontSize=10.sp)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+            val l:@Composable ()->Unit={LabeledField(session,container.t("crypto.plainText"),session.basePlain,{session.basePlain=it;onChanged()},Modifier.fillMaxSize())}
+            val r:@Composable ()->Unit={LabeledField(session,session.baseAlgorithm.name,session.baseCipher,{session.baseCipher=it;onChanged()},Modifier.fillMaxSize())}
+            if(maxWidth.value<620f)Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)){Column(Modifier.weight(1f).fillMaxWidth()){l()};Column(Modifier.weight(1f).fillMaxWidth()){r()}}
+            else IoTwoPaneRow(container,settings,"crypto-base",240f,240f,.5f,Modifier.fillMaxSize(),l,r)
+        }
     }
 }
 
@@ -784,7 +629,7 @@ private fun LabeledField(
         Text(label, color = MooTheme.colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         MooTextField(
             value,
-            { new -> session.onUserInput { onChange(new) } },
+            { new -> if(new.length<=4*1024*1024)session.onUserInput { onChange(new) } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
             singleLine = false
         )
@@ -806,25 +651,17 @@ private fun digestPickedFile(
     file: java.io.File,
     onChanged: () -> Unit
 ) {
-    persistToolsExportDirectory(container, file)
-    session.notice = container.t("common.processing")
-    onChanged()
-    scope.launch(Dispatchers.Default) {
-        val result = runCatching { CryptoEngine.digestFile(session.digestAlgorithm, file.toPath()) }
-        kotlinx.coroutines.withContext(Dispatchers.Swing) {
-            result.onSuccess { digest ->
-                session.digestFileName = file.name
-                session.digestOutput = digest
-                session.error = ""
-                session.notice = container.t("crypto.fileDigest")
-                container.toastSuccess(session.notice)
-                saveHistory(container, "digest", "file", digestLabel(session.digestAlgorithm), file.path, digest)
-            }.onFailure { error ->
-                session.notice = ""
-                notifyCryptoFailure(container, session, messageFor(container, error), error)
-            }
-            onChanged()
-        }
+    val request=session.begin()?:return
+    val algorithm=session.digestAlgorithm;val path=file.toPath()
+    session.notice=container.t("common.processing");session.error="";onChanged()
+    scope.launch{
+        val result=withContext(Dispatchers.Default){runCatching{CryptoEngine.digestFile(algorithm,path){!session.current(request)}}}
+        if(!session.finish(request))return@launch
+        result.onSuccess{digest->
+            session.digestFileName=file.name;session.digestOutput=digest;session.notice=container.t("crypto.fileDigest")
+            saveHistory(container,"digest","file",digestLabel(algorithm),"","")
+        }.onFailure{error->session.notice="";notifyCryptoFailure(container,session,messageFor(container,error),error)}
+        onChanged()
     }
 }
 
@@ -837,23 +674,19 @@ private fun digestLabel(algorithm: DigestAlgorithm): String = when (algorithm) {
     DigestAlgorithm.SM3 -> "SM3"
 }
 
-private fun runCrypto(
-    container: AppContainer,
-    session: CryptoSession,
-    tab: String,
-    operation: String,
-    algorithm: String,
-    input: String,
-    block: () -> String
-) {
-    runCatching(block).onSuccess { output ->
-        session.error = ""
-        session.notice = algorithm
-        container.toastSuccess(algorithm)
-        saveHistory(container, tab, operation, algorithm, input, output)
-    }.onFailure { error ->
-        session.notice = ""
-        notifyCryptoFailure(container, session, messageFor(container, error), error)
+private fun <T> runCryptoAsync(
+    container:AppContainer, session:CryptoSession, scope:kotlinx.coroutines.CoroutineScope,
+    tab:String, operation:String, algorithm:String, onChanged:()->Unit,
+    compute:()->T, publish:(T)->Unit
+){
+    val request=session.begin()?:return
+    session.notice=container.t("common.processing");session.error="";onChanged()
+    scope.launch{
+        val result=withContext(Dispatchers.Default){runCatching(compute)}
+        if(!session.finish(request))return@launch
+        result.onSuccess{value->session.notice=algorithm;publish(value);saveHistory(container,tab,operation,algorithm,"","")}
+            .onFailure{error->session.notice="";notifyCryptoFailure(container,session,messageFor(container,error),error)}
+        onChanged()
     }
 }
 
@@ -941,13 +774,13 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
     return when (code) {
         "invalid-hex" -> container.t("crypto.error.hex")
         "invalid-base64", "invalid-base32", "invalid-base" -> container.t("crypto.error.base")
-        "invalid-key" -> container.t("crypto.error.key", mapOf("message" to (error.message ?: "")))
-        "decrypt" -> container.t("crypto.error.decrypt")
+        "invalid-key" -> container.t("crypto.error.key", mapOf("message" to ""))
+        "decrypt","authentication","invalid-envelope" -> container.t("crypto.error.decrypt")
         "invalid-length" -> container.t("crypto.error.length")
         "too-large" -> container.t("crypto.error.large", mapOf("message" to (error.message ?: "")))
         "rsa-only" -> container.t("crypto.rsaOnly")
         "invalid-cipher" -> container.t("crypto.error.cipher")
-        else -> error.message ?: container.t("crypto.error.generic")
+        else -> container.t("crypto.error.generic")
     }
 }
 

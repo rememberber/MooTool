@@ -11,14 +11,31 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val MAX_INPUT_CHARS = 1_000_000
+private const val MAX_PATTERN_CHARS = 32_768
+private const val MAX_WIRE_BYTES = 8 * 1024 * 1024
 
 object RegexWorker {
     private val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val raw = System.`in`.bufferedReader(Charsets.UTF_8).readText()
-        val request = codec.decodeFromString<RegexWorkerRequest>(raw)
+        val bytes = System.`in`.readNBytes(MAX_WIRE_BYTES + 1)
+        if (bytes.size > MAX_WIRE_BYTES) {
+            System.out.write(codec.encodeToString(RegexWorkerResponse(ok = false, code = "limit", error = "limit")).toByteArray(Charsets.UTF_8))
+            return
+        }
+        val request = codec.decodeFromString<RegexWorkerRequest>(bytes.toString(Charsets.UTF_8))
+        if (request.pattern.length > MAX_PATTERN_CHARS || request.source.length > MAX_INPUT_CHARS ||
+            request.maxMatches !in 1..RegexEngine.DEFAULT_MAX_MATCHES
+        ) {
+            System.out.write(codec.encodeToString(RegexWorkerResponse(ok = false, code = "limit", error = "limit")).toByteArray(Charsets.UTF_8))
+            return
+        }
         val response = when (
             val outcome = RegexWiringPresentation.runMatch(
                 request.pattern,
@@ -47,78 +64,113 @@ object RegexWorker {
 class RegexWorkerClient(
     private val timeoutMs: Long = RegexEngine.DEFAULT_TIMEOUT_MS,
     private val javaHome: String = System.getProperty("java.home"),
-    private val classpath: String = workerClasspath()
+    private val classpath: String = workerClasspath(),
+    private val workerClass: String = RegexWorker::class.java.name,
 ) {
     private val codec = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
     private var current: Process? = null
-    private var cancelled = false
+    private var generation = 0L
+    private var active = false
 
     fun cancel() {
         synchronized(lock) {
-            cancelled = true
+            generation++
+            active = false
             current?.destroyForcibly()
             current = null
         }
     }
 
-    fun match(pattern: String, source: String, options: RegexOptions, maxMatches: Int = RegexEngine.DEFAULT_MAX_MATCHES): RegexWorkerResponse {
-        val java = javaBinary(javaHome)
-        val argFile = Files.createTempFile("regex-worker", ".args")
-        val errFile = Files.createTempFile("regex-worker", ".err")
-        Files.writeString(
-            argFile,
-            buildString {
+    private fun failure(code: String) = RegexWorkerResponse(ok = false, code = code, error = code)
+
+    fun match(pattern: String, source: String, options: RegexOptions, maxMatches: Int = RegexEngine.DEFAULT_MAX_MATCHES, cancelledByCaller: () -> Boolean = { false }): RegexWorkerResponse {
+        if (pattern.length > MAX_PATTERN_CHARS || source.length > MAX_INPUT_CHARS ||
+            maxMatches !in 1..RegexEngine.DEFAULT_MAX_MATCHES
+        ) return failure("limit")
+        val token = synchronized(lock) {
+            if (cancelledByCaller()) return failure("cancelled")
+            if (active) return failure("busy")
+            active = true
+            ++generation
+        }
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1))
+        fun remaining() = (deadline - System.nanoTime()).coerceAtLeast(0)
+        fun cancelled() = synchronized(lock) { token != generation || cancelledByCaller() }
+        var argFile: Path? = null
+        var process: Process? = null
+        val exceeded = AtomicBoolean(false)
+        val io = Executors.newFixedThreadPool(2) { runnable ->
+            Thread(runnable, "regex-worker-io").apply { isDaemon = true }
+        }
+        try {
+            val payload = codec.encodeToString(RegexWorkerRequest(pattern, source, options, maxMatches)).toByteArray(Charsets.UTF_8)
+            if (payload.size > MAX_WIRE_BYTES) return failure("limit")
+            val java = javaBinary(javaHome)
+            val arg = Files.createTempFile("regex-worker", ".args")
+            argFile = arg
+            Files.writeString(arg, buildString {
                 appendLine("-Xmx64m")
                 appendLine("-Dfile.encoding=UTF-8")
                 appendLine("-cp")
                 appendLine(quoteArgument(classpath))
-                appendLine(RegexWorker::class.java.name)
-            }
-        )
-        val builder = ProcessBuilder(java.toString(), "@${argFile.toAbsolutePath()}")
-        builder.redirectError(errFile.toFile())
-        synchronized(lock) { cancelled = false }
-        val process = builder.start()
-        synchronized(lock) { current = process }
-        try {
-            process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.write(codec.encodeToString(RegexWorkerRequest(pattern, source, options, maxMatches)))
-            }
-            val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+                appendLine(workerClass)
+            })
+            if (cancelled()) return failure("cancelled")
+            val worker = ProcessBuilder(java.toString(), "@${arg.toAbsolutePath()}")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            process = worker
             synchronized(lock) {
-                if (cancelled) {
-                    process.destroyForcibly()
-                    return RegexWorkerResponse(ok = false, code = "cancelled", error = "cancelled")
+                if (token != generation || cancelledByCaller()) {
+                    worker.destroyForcibly()
+                    return failure("cancelled")
+                }
+                current = worker
+            }
+            // Drain stdout concurrently with feeding stdin. A pipe can fill long before the
+            // process exits; waiting first deadlocks even for legitimate large match results.
+            val output = io.submit<ByteArray> {
+                worker.inputStream.use { stream ->
+                    val bytes = stream.readNBytes(MAX_WIRE_BYTES + 1)
+                    if (bytes.size > MAX_WIRE_BYTES) {
+                        exceeded.set(true)
+                        worker.destroyForcibly()
+                    }
+                    bytes
                 }
             }
-            if (!finished) {
-                process.destroyForcibly()
-                process.waitFor(1, TimeUnit.SECONDS)
-                return RegexWorkerResponse(ok = false, code = "timeout", error = "timeout")
+            val input = io.submit<Unit> {
+                worker.outputStream.use { stream -> stream.write(payload) }
             }
-            val output = process.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            val err = runCatching { Files.readString(errFile) }.getOrDefault("").trim()
-            if (process.exitValue() != 0 && output.isBlank()) {
-                return RegexWorkerResponse(ok = false, code = "failed", error = "worker-exit-${process.exitValue()} ${err.take(300)}")
-            }
-            return runCatching { codec.decodeFromString<RegexWorkerResponse>(output) }
-                .getOrElse {
-                    RegexWorkerResponse(
-                        ok = false,
-                        code = "failed",
-                        error = output.take(300).ifBlank { listOfNotNull(it.message, err.take(200)).joinToString(" ").ifBlank { "failed" } }
-                    )
-                }
-        } catch (error: Exception) {
-            process.destroyForcibly()
-            return RegexWorkerResponse(ok = false, code = "worker-unavailable", error = error.message ?: "worker-unavailable")
+            if (!worker.waitFor(remaining(), TimeUnit.NANOSECONDS)) return failure(if (cancelled()) "cancelled" else "timeout")
+            if (cancelled()) return failure("cancelled")
+            val bytes = output.get(remaining(), TimeUnit.NANOSECONDS)
+            if (exceeded.get() || bytes.size > MAX_WIRE_BYTES) return failure("limit")
+            input.get(remaining(), TimeUnit.NANOSECONDS)
+            if (worker.exitValue() != 0) return failure("failed")
+            return runCatching { codec.decodeFromString<RegexWorkerResponse>(bytes.toString(Charsets.UTF_8)) }
+                .getOrElse { failure("failed") }
+        } catch (_: TimeoutException) {
+            return failure(if (cancelled()) "cancelled" else "timeout")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return failure("cancelled")
+        } catch (_: Exception) {
+            // Never put worker output, regex text, source data or temporary paths in logs/UI.
+            return failure(if (cancelled()) "cancelled" else if (exceeded.get()) "limit" else "worker-unavailable")
         } finally {
-            synchronized(lock) {
-                if (current === process) current = null
+            process?.let { worker ->
+                if (worker.isAlive) worker.destroyForcibly()
+                runCatching { worker.waitFor(250, TimeUnit.MILLISECONDS) }
             }
-            Files.deleteIfExists(argFile)
-            Files.deleteIfExists(errFile)
+            io.shutdownNow()
+            synchronized(lock) {
+                if (token == generation) {
+                    current = null
+                    active = false
+                }
+            }
+            argFile?.let { runCatching { Files.deleteIfExists(it) } }
         }
     }
 

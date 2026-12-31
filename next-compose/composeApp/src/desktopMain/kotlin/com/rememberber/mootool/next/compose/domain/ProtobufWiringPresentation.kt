@@ -13,6 +13,8 @@ object ProtobufWiringPresentation {
             onFailure = { OperationOutcome.Failure(it) },
         )
 
+    fun runFormatDefinition(proto: String): OperationOutcome = wrap { ProtobufEngine.formatProtoDefinition(proto) }
+
     fun runJsonToBinary(
         proto: String,
         messageName: String,

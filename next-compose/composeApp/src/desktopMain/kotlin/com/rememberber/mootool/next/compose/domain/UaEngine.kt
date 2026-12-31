@@ -22,6 +22,7 @@ class UaException(val code: String, message: String) : RuntimeException(message)
 
 object UaEngine {
     const val UNKNOWN = "Unknown"
+    const val MAX_UA_CHARS = 16_384
 
     val presets: List<Pair<String, String>> = listOf(
         "Chrome (Windows)" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -40,9 +41,10 @@ object UaEngine {
     private val webkitVersion = Regex("""AppleWebKit/([\d.]+)""")
 
     fun parse(value: String): UaResult {
+        if (value.length > MAX_UA_CHARS) throw UaException("limit", "User-Agent exceeds $MAX_UA_CHARS characters")
         val source = value.trim()
         if (source.isEmpty()) throw UaException("empty", "empty")
-        val client = parser.parse(source)
+        val client = synchronized(parser) { parser.parse(source) }
         val browser = namedBrowser(client.userAgent?.family)
         val os = namedOs(client.os?.family)
         val deviceFamily = named(client.device?.family)
@@ -52,8 +54,10 @@ object UaEngine {
             bot -> "bot"
             deviceFamily.equals("iPhone", true) || deviceFamily.equals("iPad", true) ->
                 if (deviceFamily.equals("iPad", true)) "tablet" else "mobile"
+            source.contains("Android", true) && !source.contains("Mobile", true) -> "tablet"
             mobileHint -> "mobile"
-            else -> "desktop"
+            os != UNKNOWN && (os.contains("Windows",true) || os.contains("Mac",true) || os.contains("Linux",true) || os.contains("Chrome OS",true)) -> "desktop"
+            else -> UNKNOWN
         }
         val engine = detectEngine(source, browser)
         return UaResult(
@@ -66,7 +70,7 @@ object UaEngine {
             deviceType = deviceType,
             deviceBrand = brandFor(deviceFamily),
             deviceModel = if (deviceFamily == UNKNOWN) UNKNOWN else deviceFamily,
-            mobile = deviceType == "mobile" || deviceType == "tablet" || mobileHint,
+            mobile = !bot && (deviceType == "mobile" || deviceType == "tablet"),
             bot = bot
         )
     }
@@ -77,7 +81,9 @@ object UaEngine {
             browser.equals("Chrome Mobile", true)
         val firefox = browser.contains("Firefox", true)
         val safari = browser.equals("Safari", true) || browser.equals("Mobile Safari", true)
+        val iosWebKit = source.contains("AppleWebKit/", true) && listOf("iPhone", "iPad", "iPod", "CriOS/", "FxiOS/", "EdgiOS/").any { source.contains(it, true) }
         return when {
+            iosWebKit -> "WebKit" to (webkitVersion.find(source)?.groupValues?.get(1) ?: UNKNOWN)
             blinkBrowser || (source.contains("Chrome/", true) && source.contains("Safari/")) ->
                 "Blink" to (chromeVersion.find(source)?.groupValues?.get(1) ?: UNKNOWN)
             firefox || source.contains("Firefox/", true) ->

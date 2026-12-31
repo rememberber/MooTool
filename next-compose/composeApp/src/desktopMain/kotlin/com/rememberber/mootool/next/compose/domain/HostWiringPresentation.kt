@@ -77,9 +77,9 @@ object HostWiringPresentation {
     fun runApply(
         config: HostApplyConfig,
         content: String,
-        expectedFingerprint: String?,
+        expectedFingerprint: String?, restore: Boolean=false,
     ): ApplyOutcome =
-        runCatching { HostEngine.apply(config, content, expectedFingerprint) }.fold(
+        runCatching { HostEngine.apply(config, content, expectedFingerprint,validateEntries=!restore) }.fold(
             onSuccess = { ApplyOutcome.Success(it) },
             onFailure = { ApplyOutcome.Failure(it) },
         )
@@ -89,10 +89,9 @@ object HostWiringPresentation {
         data class Failure(val error: Throwable) : RestoreOutcome
     }
 
-    fun runRestoreBackup(config: HostApplyConfig, backupPath: String): RestoreOutcome =
+    fun runRestoreBackup(config: HostApplyConfig, backupPath: String, expectedFingerprint: String?): RestoreOutcome =
         runCatching {
-            val current = HostEngine.readSystem(config)
-            HostEngine.restore(config, backupPath, current.fingerprint)
+            HostEngine.restore(config, backupPath, expectedFingerprint)
         }.fold(
             onSuccess = { RestoreOutcome.Success(it) },
             onFailure = { RestoreOutcome.Failure(it) },

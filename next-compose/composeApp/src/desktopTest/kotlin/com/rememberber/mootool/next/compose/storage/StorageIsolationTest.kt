@@ -6,6 +6,8 @@ import com.rememberber.mootool.next.compose.model.AppSettings
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.exists
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
+import kotlin.test.assertFailsWith
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -35,6 +37,29 @@ class StorageIsolationTest {
         }
         assertTrue(directories.dataRoot.toString().contains("data"))
         assertTrue(!directories.dataRoot.toString().contains("MooTool Next Electron"))
+    }
+
+    @Test
+    fun existingSettingsRefreshVersionMarkerAndRejectForeignOrFutureRoots() {
+        val root = createTempDirectory("mootool-compose-marker-test")
+        val directories = AppPaths.resolve(root.toString()).also { it.ensureCreated() }
+        val settings = SettingsRepository(directories)
+        settings.load()
+        val originalSettings = directories.settingsFile.readText()
+        directories.productMarker.writeText("""{"productId":"next-compose","schemaVersion":1,"appVersion":"0.1.0"}""")
+        SettingsRepository(directories).load()
+        assertTrue(directories.productMarker.readText().contains(ProductIdentity.VERSION))
+        for (invalid in listOf(
+            """{"productId":"next-fx","schemaVersion":1}""",
+            """{"productId":"next-compose","schemaVersion":999}"""
+        )) {
+            directories.productMarker.writeText(invalid)
+            assertFailsWith<IllegalStateException> { SettingsRepository(directories).load() }
+            assertFailsWith<IllegalStateException> { AppDatabase(directories) }
+            assertEquals(invalid, directories.productMarker.readText())
+            assertEquals(originalSettings, directories.settingsFile.readText())
+            assertTrue(!directories.databaseFile.exists())
+        }
     }
 
     @Test

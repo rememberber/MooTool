@@ -45,10 +45,13 @@ object TimeEngine {
         .appendPattern("uuuu-MM-dd HH:mm:ss")
         .toFormatter()
         .withResolverStyle(ResolverStyle.STRICT)
+    private val millisecondFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS").withResolverStyle(ResolverStyle.STRICT)
+    private val localParser = DateTimeFormatterBuilder().appendPattern("uuuu-MM-dd HH:mm:ss").optionalStart()
+        .appendFraction(ChronoField.NANO_OF_SECOND, 1, 3, true).optionalEnd().toFormatter().withResolverStyle(ResolverStyle.STRICT)
 
     fun timestampToLocal(input: String, unit: TimestampUnit, zone: String): TimestampConversion {
         val normalized = input.trim()
-        if (!Regex("^-?\\d+$").matches(normalized)) {
+        if (normalized.length > 20 || !Regex("^-?\\d+$").matches(normalized)) {
             throw TimeException("invalid-timestamp", "invalid-timestamp")
         }
         val value = normalized.toLongOrNull() ?: throw TimeException("invalid-timestamp", "invalid-timestamp")
@@ -61,7 +64,8 @@ object TimeEngine {
             throw TimeException("invalid-timestamp", "invalid-timestamp")
         }
         val localTime = try {
-            formatLocalTime(milliseconds, zone)
+            val zoned = ZonedDateTime.ofInstant(Instant.ofEpochMilli(milliseconds), zoneId(zone))
+            if (unit == TimestampUnit.Millisecond && zoned.nano != 0) zoned.format(millisecondFormatter) else zoned.format(formatter)
         } catch (_: DateTimeException) {
             throw TimeException("invalid-timestamp", "invalid-timestamp")
         }
@@ -70,9 +74,10 @@ object TimeEngine {
 
     fun localToTimestamp(input: String, unit: TimestampUnit, zone: String): String {
         val trimmed = input.trim()
+        if (trimmed.length > 64) throw TimeException("invalid-local-time", "invalid-local-time")
         val zoneId = zoneId(zone)
         val local = try {
-            LocalDateTime.parse(trimmed, formatter)
+            LocalDateTime.parse(trimmed, localParser)
         } catch (_: DateTimeParseException) {
             throw TimeException("invalid-local-time", "invalid-local-time")
         }
@@ -82,11 +87,16 @@ object TimeEngine {
             offsets.size > 1 -> throw TimeException("dst-overlap", "dst-overlap")
             else -> ZonedDateTime.of(local, zoneId)
         }
-        if (zoned.format(formatter) != trimmed) {
+        if (unit == TimestampUnit.Second && local.nano != 0) throw TimeException("precision", "Choose milliseconds to retain fractional seconds")
+        return try {
+            val instant = zoned.toInstant()
+            if (unit == TimestampUnit.Second) instant.epochSecond.toString() else instant.toEpochMilli().toString()
+        } catch (_: ArithmeticException) {
+            throw TimeException("invalid-timestamp", "The selected unit exceeds the supported integer range")
+        } catch (_: DateTimeException) {
             throw TimeException("invalid-local-time", "invalid-local-time")
         }
-        val milliseconds = zoned.toInstant().toEpochMilli()
-        return if (unit == TimestampUnit.Second) (milliseconds / 1000).toString() else milliseconds.toString()
+
     }
 
     fun formatLocalTime(milliseconds: Long, zone: String): String {
@@ -102,10 +112,12 @@ object TimeEngine {
 
     fun systemZone(): String = ZoneId.systemDefault().id
 
+    fun normalizeZone(value: String): String = runCatching { ZoneId.of(value).id }.getOrElse { systemZone() }
+
     private fun zoneId(zone: String): ZoneId = try {
         ZoneId.of(zone)
     } catch (_: DateTimeException) {
-        throw TimeException("invalid-timestamp", "invalid-zone")
+        throw TimeException("invalid-zone", "invalid-zone")
     }
 
     private fun ZoneOffset.formattedGmt(): String {

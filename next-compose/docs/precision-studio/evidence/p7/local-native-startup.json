@@ -1,0 +1,36 @@
+{
+  "version": "0.99.0",
+  "platform": "macos-arm64",
+  "routes": [
+    {
+      "route": "mootool",
+      "version": "0.99.0",
+      "markerMs": 2848.09,
+      "visibleWindowMs": 3351.02,
+      "rssKiB": 323456,
+      "sqliteIntegrity": true,
+      "productMarkerVerified": true,
+      "visibleWindowVerified": true
+    },
+    {
+      "route": "json",
+      "version": "0.99.0",
+      "markerMs": 1033.09,
+      "visibleWindowMs": 1807.69,
+      "rssKiB": 397104,
+      "sqliteIntegrity": true,
+      "productMarkerVerified": true,
+      "visibleWindowVerified": true
+    },
+    {
+      "route": "quickNote",
+      "version": "0.99.0",
+      "markerMs": 1039.31,
+      "visibleWindowMs": 1680.44,
+      "rssKiB": 378016,
+      "sqliteIntegrity": true,
+      "productMarkerVerified": true,
+      "visibleWindowVerified": true
+    }
+  ]
+}

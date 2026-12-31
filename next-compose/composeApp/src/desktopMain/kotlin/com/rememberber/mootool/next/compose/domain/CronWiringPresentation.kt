@@ -23,9 +23,9 @@ object CronWiringPresentation {
         data class Failure(val error: Throwable) : ScheduleOutcome
     }
 
-    fun runPreview(expression: String, zone: String, language: String): ScheduleOutcome =
+    fun runPreview(expression: String, zone: String, language: String, from: java.time.Instant = java.time.Instant.now()): ScheduleOutcome =
         runCatching {
-            val runs = CronEngine.nextRuns(expression, zone)
+            val runs = CronEngine.nextRuns(expression, zone, from = from)
             val description = CronEngine.describe(expression, language)
             runs to description
         }.fold(

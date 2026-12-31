@@ -79,18 +79,32 @@ import com.rememberber.mootool.next.compose.ui.workbench.WindowBoundsPolicy
 import com.rememberber.mootool.next.compose.ui.workbench.Workbench
 import com.rememberber.mootool.next.compose.ui.workbench.blockedByIme
 import com.rememberber.mootool.next.compose.ai.McpBootstrap
+import com.rememberber.mootool.next.compose.update.ComposeRestartUpdate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 fun main(args: Array<String>) {
     if (args.contains("--mcp")) {
         McpBootstrap.run(args)
         return
     }
+    val readyArguments = args.filter { it.startsWith("--compose-update-ready=") }
+    val profileArguments = args.filter { it.startsWith("--compose-profile-dir=") }
+    require(readyArguments.size <= 1 && profileArguments.size <= 1)
+    val readyStartup = readyArguments.isNotEmpty()
+    val explicitProfile = profileArguments.singleOrNull()?.substringAfter('=')?.also { require(it.isNotBlank()) }
+        ?: System.getenv(ProductIdentity.DATA_DIR_ENV)
     application {
     DisposableEffect(Unit) {
         ImeShortcutGate.install()
         onDispose { ImeShortcutGate.uninstall() }
     }
-    val container = remember { AppContainer.create() }
+    val container = remember { AppContainer.create(explicitProfile, startBackground = false) }
+    val update by container.updates.state.collectAsState()
+    var awaitingCommit by remember { mutableStateOf(readyStartup) }
+    val updateBlocked = awaitingCommit || update.restarting
     val settings by container.settings.collectAsState()
     val detached by container.sessionManager.detached.collectAsState()
     val revision by container.sessionManager.revision.collectAsState()
@@ -140,6 +154,7 @@ fun main(args: Array<String>) {
     }
 
     fun quit() {
+        if (awaitingCommit || (update.restarting && !update.restartPrepared)) return
         persistBounds()
         tray.remove()
         container.close()
@@ -147,6 +162,7 @@ fun main(args: Array<String>) {
     }
 
     fun showMain() {
+        if (updateBlocked) return
         visible = true
     }
 
@@ -188,7 +204,7 @@ fun main(args: Array<String>) {
     }
 
     fun handleClose() {
-        if (closeDialog) return
+        if (closeDialog || updateBlocked) return
         when (settings.general.closeBehavior) {
             "quit" -> quit()
             "hide" -> hideToBackground()
@@ -204,8 +220,20 @@ fun main(args: Array<String>) {
         autoCheckUpdates = settings.general.autoCheckUpdates,
         autoDownloadUpdates = settings.general.autoDownloadUpdates,
     )
-    LaunchedEffect(trayMenuRevision) {
-        tray.sync(settings.general.trayEnabled, trayModel())
+    LaunchedEffect(trayMenuRevision,updateBlocked) {
+        if(updateBlocked) tray.remove() else tray.sync(settings.general.trayEnabled, trayModel())
+    }
+    LaunchedEffect(update.restarting) {
+        if(update.restarting) container.stopBackgroundTasks()
+        else if(!awaitingCommit) container.startBackgroundTasks()
+    }
+    LaunchedEffect(update.restartPrepared) {
+        if(update.restartPrepared) quit()
+    }
+    LaunchedEffect(awaitingCommit) {
+        if(!awaitingCommit && com.rememberber.mootool.next.compose.update.ComposeUpdateTrust.trustConfigured()) withContext(Dispatchers.IO) {
+            runCatching { ComposeRestartUpdate.cleanupConfirmed(ProductIdentity.VERSION,container.restartProfile()) }
+        }
     }
     DisposableEffect(Unit) {
         onDispose { tray.remove() }
@@ -216,6 +244,7 @@ fun main(args: Array<String>) {
             Window(
                 onCloseRequest = ::handleClose,
                 title = ProductIdentity.DISPLAY_NAME,
+                enabled = !updateBlocked,
                 state = windowState
             ) {
                 DisposableEffect(window) {
@@ -233,6 +262,23 @@ fun main(args: Array<String>) {
                     window.addWindowFocusListener(listener)
                     onDispose { window.removeWindowFocusListener(listener) }
                 }
+                LaunchedEffect(window) {
+                    if(readyStartup) {
+                        try {
+                            withTimeout(25_000) { while(!window.isShowing) delay(100) }
+                            withContext(Dispatchers.IO) {
+                                ComposeRestartUpdate.markReady(ProductIdentity.VERSION,container.restartProfile(),args)
+                                check(ComposeRestartUpdate.awaitCommit(args)) {"Update commit not confirmed"}
+                            }
+                            awaitingCommit=false
+                            container.startBackgroundTasks()
+                        } catch(error: Exception) {
+                            System.err.println("Compose restart readiness failed: "+error.message)
+                            container.close()
+                            exitApplication()
+                        }
+                    }
+                }
                 CompositionLocalProvider(LocalAwtWindow provides window) {
                 Box(
                     Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -246,7 +292,16 @@ fun main(args: Array<String>) {
                 ) {
                     Workbench(container, showSidebar = true)
                     MooToastHost(container, windowFocused = mainFocused)
-                    if (closeDialog) {
+                    if(updateBlocked) {
+                        MooOverlay(onDismiss = {}) {
+                            Column(Modifier.width(420.dp).mooDialogSurface().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                Text(container.t(if(awaitingCommit) "settings.update.restarting" else "settings.update.preparingRestart"),
+                                     color=MooTheme.colors.textPrimary,fontSize=15.sp)
+                                Text(container.t("settings.update.keepOpen"),color=MooTheme.colors.textSecondary,fontSize=13.sp)
+                            }
+                        }
+                    }
+                    if (closeDialog && !updateBlocked) {
                         MooOverlay(onDismiss = { closeDialog = false }) {
                             Column(
                                 Modifier.width(420.dp).mooDialogSurface().padding(20.dp),
@@ -275,151 +330,151 @@ fun main(args: Array<String>) {
             }
         }
 
-        if (ToolId.TextDiff in detached) {
+        if (!updateBlocked && ToolId.TextDiff in detached) {
             DetachedToolWindow(container, systemDark, ToolId.TextDiff, container.t("app.nav.textDiff"), DpSize(1100.dp, 760.dp)) {
                 TextDiffScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Reformat in detached) {
+        if (!updateBlocked && ToolId.Reformat in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Reformat, container.t("app.nav.reformat"), DpSize(1100.dp, 760.dp)) {
                 ReformatScreen(container, detached = true)
             }
         }
 
-        if (ToolId.QuickNote in detached) {
+        if (!updateBlocked && ToolId.QuickNote in detached) {
             DetachedToolWindow(container, systemDark, ToolId.QuickNote, container.t("app.nav.quickNote"), DpSize(1100.dp, 760.dp)) {
                 QuickNoteScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Json in detached) {
+        if (!updateBlocked && ToolId.Json in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Json, container.t("app.nav.json"), DpSize(1100.dp, 760.dp)) {
                 JsonScreen(container, detached = true)
             }
         }
 
-        if (ToolId.YmlProperties in detached) {
+        if (!updateBlocked && ToolId.YmlProperties in detached) {
             DetachedToolWindow(container, systemDark, ToolId.YmlProperties, container.t("app.nav.ymlProperties"), DpSize(1100.dp, 760.dp)) {
                 ConfigConvertScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Protobuf in detached) {
+        if (!updateBlocked && ToolId.Protobuf in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Protobuf, container.t("app.nav.protobuf"), DpSize(1100.dp, 760.dp)) {
                 ProtobufScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Java in detached) {
+        if (!updateBlocked && ToolId.Java in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Java, container.t("app.nav.java"), DpSize(1100.dp, 760.dp)) {
                 CodeRunScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Variables in detached) {
+        if (!updateBlocked && ToolId.Variables in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Variables, container.t("app.nav.variables"), DpSize(1100.dp, 760.dp)) {
                 VariablesScreen(container, detached = true)
             }
         }
 
-        if (ToolId.TimeConvert in detached) {
+        if (!updateBlocked && ToolId.TimeConvert in detached) {
             DetachedToolWindow(container, systemDark, ToolId.TimeConvert, container.t("app.nav.timeConvert"), DpSize(880.dp, 720.dp)) {
                 TimeConvertScreen(container, detached = true, active = true)
             }
         }
 
-        if (ToolId.Calculator in detached) {
+        if (!updateBlocked && ToolId.Calculator in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Calculator, container.t("app.nav.calculator"), DpSize(960.dp, 760.dp)) {
                 CalculatorScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Encode in detached) {
+        if (!updateBlocked && ToolId.Encode in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Encode, container.t("app.nav.encode"), DpSize(1100.dp, 760.dp)) {
                 EncodeScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Crypto in detached) {
+        if (!updateBlocked && ToolId.Crypto in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Crypto, container.t("app.nav.crypto"), DpSize(1100.dp, 760.dp)) {
                 CryptoScreen(container, detached = true)
             }
         }
 
-        if (ToolId.UaParse in detached) {
+        if (!updateBlocked && ToolId.UaParse in detached) {
             DetachedToolWindow(container, systemDark, ToolId.UaParse, container.t("app.nav.uaParse"), DpSize(960.dp, 720.dp)) {
                 UaParseScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Regex in detached) {
+        if (!updateBlocked && ToolId.Regex in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Regex, container.t("app.nav.regex"), DpSize(1100.dp, 760.dp)) {
                 RegexScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Cron in detached) {
+        if (!updateBlocked && ToolId.Cron in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Cron, container.t("app.nav.cron"), DpSize(1100.dp, 760.dp)) {
                 CronScreen(container, detached = true)
             }
         }
 
-        if (ToolId.QrCode in detached) {
+        if (!updateBlocked && ToolId.QrCode in detached) {
             DetachedToolWindow(container, systemDark, ToolId.QrCode, container.t("app.nav.qrCode"), DpSize(1100.dp, 760.dp)) {
                 QrCodeScreen(container, detached = true)
             }
         }
 
-        if (ToolId.ColorBoard in detached) {
+        if (!updateBlocked && ToolId.ColorBoard in detached) {
             DetachedToolWindow(container, systemDark, ToolId.ColorBoard, container.t("app.nav.colorBoard"), DpSize(1100.dp, 760.dp)) {
                 ColorBoardScreen(container, detached = true)
             }
         }
 
-        if (ToolId.MessageBoard in detached) {
+        if (!updateBlocked && ToolId.MessageBoard in detached) {
             DetachedToolWindow(container, systemDark, ToolId.MessageBoard, container.t("app.nav.messageBoard"), DpSize(1100.dp, 760.dp)) {
                 MessageBoardScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Translation in detached) {
+        if (!updateBlocked && ToolId.Translation in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Translation, container.t("app.nav.translation"), DpSize(1100.dp, 760.dp)) {
                 TranslationScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Image in detached) {
+        if (!updateBlocked && ToolId.Image in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Image, container.t("app.nav.image"), DpSize(1100.dp, 760.dp)) {
                 ImageScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Pdf in detached) {
+        if (!updateBlocked && ToolId.Pdf in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Pdf, container.t("app.nav.pdf"), DpSize(1100.dp, 760.dp)) {
                 PdfScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Http in detached) {
+        if (!updateBlocked && ToolId.Http in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Http, container.t("app.nav.http"), DpSize(1100.dp, 760.dp)) {
                 HttpScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Host in detached) {
+        if (!updateBlocked && ToolId.Host in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Host, container.t("app.nav.host"), DpSize(1100.dp, 760.dp)) {
                 HostScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Net in detached) {
+        if (!updateBlocked && ToolId.Net in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Net, container.t("app.nav.net"), DpSize(1100.dp, 760.dp)) {
                 NetScreen(container, detached = true)
             }
         }
 
-        if (ToolId.Hardware in detached) {
+        if (!updateBlocked && ToolId.Hardware in detached) {
             DetachedToolWindow(container, systemDark, ToolId.Hardware, container.t("app.nav.hardware"), DpSize(1100.dp, 760.dp)) {
                 HardwareScreen(container, detached = true)
             }

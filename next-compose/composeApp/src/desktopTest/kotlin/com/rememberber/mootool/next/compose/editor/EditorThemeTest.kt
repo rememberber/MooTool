@@ -3,6 +3,7 @@ package com.rememberber.mootool.next.compose.editor
 import com.rememberber.mootool.next.compose.ui.theme.editorPalette
 import com.rememberber.mootool.next.compose.ui.theme.resolveMooColors
 import com.rememberber.mootool.next.compose.ui.theme.toAwtColor
+import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,11 +24,24 @@ class EditorThemeTest {
 
     @Test
     fun lineSpacingMultiplierIncreasesRstaLineHeight() {
-        val buffer = EditorBuffer("a\nb")
-        buffer.applyTheme(false, "Monospaced", 14, true, lineSpacing = 1.0)
-        val compact = buffer.area.lineHeight
-        buffer.applyTheme(false, "Monospaced", 14, true, lineSpacing = 2.0)
-        assertTrue(buffer.area.lineHeight >= compact * 2 - 1)
-        assertTrue(compact > 0)
+        SwingUtilities.invokeAndWait {
+            val buffer = EditorBuffer("a\nb")
+            for (wrap in listOf(true, false)) {
+                buffer.applyTheme(false, "Monospaced", 14, wrap, lineSpacing = 1.0)
+                val compact = buffer.area.actualLineHeight
+                assertTrue(compact > 0)
+                assertEquals(compact, buffer.area.lineHeight)
+                repeat(3) {
+                    buffer.applyTheme(false, "Monospaced", 14, wrap, lineSpacing = 2.0)
+                    assertEquals(2.0f, buffer.area.lineHeightMultiplier)
+                    assertEquals(compact * 2, buffer.area.lineHeight)
+                    assertEquals(compact, buffer.area.actualLineHeight)
+                }
+                buffer.applyTheme(false, "Monospaced", 14, wrap, lineSpacing = 1.0)
+                assertEquals(1.0f, buffer.area.lineHeightMultiplier)
+                assertEquals(compact, buffer.area.lineHeight)
+                assertEquals("a\nb", buffer.text)
+            }
+        }
     }
 }

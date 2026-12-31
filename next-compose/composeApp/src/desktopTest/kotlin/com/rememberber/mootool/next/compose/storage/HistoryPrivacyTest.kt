@@ -10,13 +10,13 @@ class HistoryPrivacyTest {
     fun cryptoRedactsPrivateKeyOperationsAndGeneratedPasswords() {
         val signed = HistoryPrivacy.crypto("sign", "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", "sig")
         assertEquals(HistoryPrivacy.REDACTED, signed.input)
-        assertEquals("sig", signed.output)
+        assertEquals(HistoryPrivacy.REDACTED, signed.output)
         val password = HistoryPrivacy.crypto("password", "len=16", "s3cret-pass")
-        assertEquals("len=16", password.input)
+        assertEquals(HistoryPrivacy.REDACTED, password.input)
         assertEquals(HistoryPrivacy.REDACTED, password.output)
         val digest = HistoryPrivacy.crypto("text", "hello", "abc123")
-        assertEquals("hello", digest.input)
-        assertEquals("abc123", digest.output)
+        assertEquals(HistoryPrivacy.REDACTED, digest.input)
+        assertEquals(HistoryPrivacy.REDACTED, digest.output)
     }
 
     @Test

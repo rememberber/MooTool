@@ -62,7 +62,9 @@ class EnvWiringPresentationTest {
                 )
             val outcome = EnvWiringPresentation.runWriteExport(file, snapshot)
             assertTrue(outcome is EnvWiringPresentation.ExportOutcome.Success)
-            assertTrue(file.readText().contains("A=1"))
+            assertTrue(file.readText().contains("A=[redacted]"))
+            assertTrue(EnvWiringPresentation.runWriteExport(file,snapshot,true) is EnvWiringPresentation.ExportOutcome.Failure)
+            val raw=File(dir,"raw.txt");assertTrue(EnvWiringPresentation.runWriteExport(raw,snapshot,true) is EnvWiringPresentation.ExportOutcome.Success);assertTrue(raw.readText().contains("A=1"))
         } finally {
             dir.deleteRecursively()
         }

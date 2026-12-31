@@ -1,8 +1,19 @@
 # MooTool Next Compose
 
-面向 macOS、Windows、Linux 的 **Compose Multiplatform Desktop 独立产品线**。布局、操作习惯和功能以当前 Electron 版为主要参考，Java 版补充算法与桌面能力；在此基础上改善层级、密度、键盘操作、窗口适配和可访问性。
+面向 macOS、Windows、Linux 的 **Compose Multiplatform Desktop 独立产品线**。保留既有工具功能，正式视觉以用户认可的 Precision Studio 为基准，不再模仿 Electron；Java 与其他产品仅作为算法与功能兼容参考。
 
-**当前状态：0.1.0 开发切片。** 已有独立 Gradle Wrapper 工程，本机可构建、测试，并生成带自有 runtime 的 macOS app-image。已实现桌面壳、26 个入口、modern 明暗、基础设置，JSON 切片，随手记切片（文档库、24 项快速替换、预览/附件、列编辑、Vault Git 检查点、外部冲突），文本对比，格式化，配置转换，Protobuf，编码解码，加解密/随机，二维码，UA 分析，正则，Cron，时间转换，计算器，P5 网络/系统工具（HTTP、Host、网络、环境变量、翻译、系统信息），代码运行，设置中的备份/恢复 zip，以及更新通道（检查/下载/SHA-512/打开安装包）。这不是完整 P2/F04/F01，也不是三平台发行验收。
+**当前状态：1.0.0 三平台正式候选（未正式发布）。** 支持范围明确为 Apple Silicon macOS（arm64）、Windows x64、Linux x64，Intel Mac 暂缓，不提供 Intel 安装包或自动更新。独立签名与安全重启更新已配置，仍需此精确候选的新三平台验收和单独发布批准。
+
+## Precision Studio 正式重构（2026-12-29）
+
+用户已确认独立四页设计实验，保留 Kotlin 业务内核并重建桌面界面，按阶段推进至首个正式 1.0.0。当前首个三平台 1.0.0 候选等待完整验收；未正式发行。正式阶段请优先阅读：
+
+- [完整重构路线图与发行门槛](docs/precision-studio/roadmap.md)
+- [已认可视觉与真实样机证据](docs/precision-studio/design-baseline.md)
+- [阶段进度](docs/precision-studio/progress.md)
+- [独立、可运行的设计实验（不读取正式数据）](design-lab/README.md)
+
+旧 UI 规格/历史证据用于回归现有业务，视觉决策以后续 Precision Studio 规格为准。
 
 ## 给 Cursor 的阅读入口
 
@@ -25,17 +36,17 @@
 
 ## 锁定的工具链
 
-本机已验证（Intel macOS x86_64，不能代替官方 arm64 矩阵）：
+三平台候选工具链（macOS 仅 Apple Silicon，Intel 暂缓）：
 
 | 组件 | 版本 |
 | --- | --- |
-| 产品版本 | 0.1.0（`gradle.properties` 的 `appVersion`） |
-| JDK | 21（Zulu 21.0.12.1） |
+| 产品版本 | 1.0.0（`gradle.properties` 的 `appVersion`） |
+| JDK | 21（Temurin 21.0.13.1，ARM 本机已验证） |
 | Gradle | Wrapper 8.14.3 |
 | Kotlin | 2.2.21 |
 | Compose Multiplatform | 1.12.0 |
 
-macOS `jpackage` 拒绝 `0.x` 作为 `--app-version`，安装包元数据映射为 `1.1.0`，界面仍显示 0.1.0。见 [ADR-001](docs/adr/001-macos-jpackage-version.md)。
+macOS `jpackage` 拒绝 `0.x` 作为 `--app-version`，P0 app-image 安装包元数据映射为 `1.2.0`，界面仍显示 0.2.0。见 [ADR-001](docs/adr/001-macos-jpackage-version.md)。
 
 ## 开发与运行
 

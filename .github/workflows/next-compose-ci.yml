@@ -1,0 +1,201 @@
+name: Next Compose candidate checks
+on:
+  push:
+    branches: [codex/compose-precision-studio, master, develop]
+    paths:
+      - 'next-compose/**'
+      - '!next-compose/docs/**'
+      - 'next-compose/docs/evidence/**'
+      - '!next-compose/README.md'
+      - '!next-compose/release-notes/**'
+      - '.github/workflows/next-compose-ci.yml'
+  pull_request:
+    paths:
+      - 'next-compose/**'
+      - '!next-compose/docs/**'
+      - 'next-compose/docs/evidence/**'
+      - '!next-compose/README.md'
+      - '!next-compose/release-notes/**'
+      - '.github/workflows/next-compose-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: next-compose-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    name: Compose checks (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: windows-latest
+            platform: windows-x64
+    defaults:
+      run:
+        working-directory: next-compose
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            next-compose/gradle/libs.versions.toml
+            next-compose/gradle/wrapper/gradle-wrapper.properties
+            next-compose/gradle/locks/*.lockfile
+      - name: Verify approved stable candidate public trust opt-in
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/release_trust.py >> "$GITHUB_ENV"
+      - name: Isolate application data in runner temp
+        shell: bash
+        run: echo "MOOTOOL_COMPOSE_DATA_DIR=$RUNNER_TEMP/mootool-compose-ci-profile" >> "$GITHUB_ENV"
+      - name: Runtime inventory and lock (macOS/Linux)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          flag=()
+          if [[ ! -f "gradle/locks/runtime-${{ matrix.platform }}.lockfile" ]]; then flag=(--write-locks); fi
+          ./gradlew --no-daemon --console=plain -I scripts/runtime-inventory.gradle :composeApp:exportPrecisionRuntimeInventory "${flag[@]}"
+          python3 scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}"
+      - name: Runtime inventory and lock (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $flags = @()
+          if (-not (Test-Path "gradle/locks/runtime-${{ matrix.platform }}.lockfile")) { $flags += "--write-locks" }
+          .\gradlew.bat --no-daemon --console=plain -I scripts/runtime-inventory.gradle :composeApp:exportPrecisionRuntimeInventory @flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/verify-runtime-inventory.py --platform "${{ matrix.platform }}"
+      - name: Deterministic Git identity for synthetic test repositories
+        shell: bash
+        run: |
+          echo "GIT_AUTHOR_NAME=MooTool CI Fixture" >> "$GITHUB_ENV"
+          echo "GIT_AUTHOR_EMAIL=fixture@example.invalid" >> "$GITHUB_ENV"
+          echo "GIT_COMMITTER_NAME=MooTool CI Fixture" >> "$GITHUB_ENV"
+          echo "GIT_COMMITTER_EMAIL=fixture@example.invalid" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_COUNT=1" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_KEY_0=core.autocrlf" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_VALUE_0=false" >> "$GITHUB_ENV"
+      - name: Native ping command (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y iputils-ping fakeroot
+      - name: Native Git Bash (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+          if (-not (Test-Path $gitBash)) { throw 'Git for Windows Bash is missing' }
+          "MOOTOOL_TEST_BASH=$gitBash" >> $env:GITHUB_ENV
+      - name: Native Windows WiX 3 installer tooling
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue) -or -not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
+            $locations = @(
+              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'),
+              (Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.11\bin')
+            )
+            if ($env:WIX) { $locations = @((Join-Path $env:WIX 'bin')) + $locations }
+            $bin = $locations | Where-Object { (Test-Path (Join-Path $_ 'candle.exe')) -and (Test-Path (Join-Path $_ 'light.exe')) } | Select-Object -First 1
+            if (-not $bin) { throw 'Audited JDK21 MSI packaging requires installed WiX 3 candle.exe and light.exe' }
+            "$bin" >> $env:GITHUB_PATH
+          }
+      - name: Target-native launcher, SQLite, fixture cleanup and media proof regressions
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/test-make-update-archive.py
+          "$PYTHON" scripts/test-fixture-cleanup.py
+          "$PYTHON" scripts/test-fixture-profile.py
+          "$PYTHON" scripts/test-fixture-environment.py
+          "$PYTHON" scripts/test-candidate-media.py
+          "$PYTHON" scripts/test-windows-icon.py
+          "$PYTHON" scripts/test-redistribution.py
+          "$PYTHON" scripts/test-corresponding-jdk-source.py
+          "$PYTHON" scripts/test-release-trust.py
+      - name: Actual desktop tests and app-image (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package Debian installer directly from exact tested Linux app-image
+        if: runner.os == 'Linux'
+        run: python3 scripts/package-from-image.py
+      - name: Actual desktop tests and app-image (macOS)
+        if: runner.os == 'macOS'
+        run: ./gradlew --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package DMG directly from exact sealed macOS app-image
+        if: runner.os == 'macOS'
+        run: python3 scripts/package-from-image.py
+      - name: Actual desktop tests and app-image (Windows)
+        if: runner.os == 'Windows'
+        run: .\gradlew.bat --no-daemon --console=plain -PisolatedPerformance=true :composeApp:desktopTest :composeApp:desktopPerformanceTest :composeApp:verifyNativePackageMetadata :composeApp:createDistributable
+      - name: Package Windows installer directly from exact tested Windows app-image
+        if: runner.os == 'Windows'
+        run: python scripts/package-from-image.py
+      - name: Actual ephemeral-key native signed restart and automatic rollback
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p composeApp/build/reports/native-provenance
+          if [[ "${{ runner.os }}" == Linux ]]; then
+            xvfb-run -a -s "-screen 0 1280x900x24 -nolisten tcp" python3 scripts/native-signed-restart-fixture.py --linux-virtual-display | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          elif [[ "${{ runner.os }}" == macOS ]]; then
+            python3 scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          else
+            python scripts/native-signed-restart-fixture.py | tee composeApp/build/reports/native-provenance/signed-restart.txt
+          fi
+      - name: Exact source provenance
+        shell: bash
+        run: |
+          # Existing capture tests render images under docs/evidence. They must not
+          # change the production source/build logic that created this candidate.
+          git diff --exit-code HEAD -- composeApp gradle gradle.properties settings.gradle.kts build.gradle.kts scripts
+          mkdir -p composeApp/build/reports/native-provenance
+          printf '%s\n' "$GITHUB_SHA" > composeApp/build/reports/native-provenance/source-commit.txt
+          java -version > composeApp/build/reports/native-provenance/java.txt 2>&1
+      - name: Compact native image evidence (verify all archive files in CI)
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/candidate-evidence.py --platform "${{ matrix.platform }}" --commit "$GITHUB_SHA" --report composeApp/build/reports/native-provenance/candidate-evidence.json --media-dir composeApp/build/candidate-media
+      - name: Retain exact verified unsigned candidate media for reuse (not a release)
+        id: candidate-media
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-compose-media-${{ matrix.platform }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: next-compose/composeApp/build/candidate-media/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Bind compact proof to exact media artifact
+        shell: bash
+        run: |
+          PYTHON=python3
+          if [[ "${{ runner.os }}" == Windows ]]; then PYTHON=python; fi
+          "$PYTHON" scripts/bind-candidate-artifact.py --report composeApp/build/reports/native-provenance/candidate-evidence.json --media-dir composeApp/build/candidate-media --artifact-id "${{ steps.candidate-media.outputs.artifact-id }}" --artifact-digest "${{ steps.candidate-media.outputs.artifact-digest }}" --artifact-name "next-compose-media-${{ matrix.platform }}-${{ github.sha }}-attempt-${{ github.run_attempt }}"
+      - name: Upload checked candidate evidence (not a release)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-compose-checks-${{ matrix.platform }}-${{ github.sha }}
+          path: |
+            next-compose/composeApp/build/test-results/desktopTest/
+            next-compose/composeApp/build/test-results/desktopPerformanceTest/
+            next-compose/composeApp/build/reports/native-provenance/
+            next-compose/gradle/locks/runtime-${{ matrix.platform }}.lockfile
+          if-no-files-found: warn

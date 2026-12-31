@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rememberber.mootool.next.compose.app.AppContainer
@@ -40,6 +42,11 @@ import com.rememberber.mootool.next.compose.domain.ConfigException
 import com.rememberber.mootool.next.compose.model.AppSettings
 import com.rememberber.mootool.next.compose.model.ToolId
 import com.rememberber.mootool.next.compose.sessions.ConfigSession
+import com.rememberber.mootool.next.compose.sessions.ConfigSessionSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
 import com.rememberber.mootool.next.compose.ui.components.HistoryBrowser
 import com.rememberber.mootool.next.compose.ui.components.statusPillContent
 import com.rememberber.mootool.next.compose.ui.components.statusPillFill
@@ -92,15 +99,18 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("config.title"))
             Spacer(Modifier.weight(1f))
+            if (session.busy) MooButton(container.t("common.cancel"), onClick = { session.invalidate(); session.notice = ""; refresh() })
             OverflowActionCluster(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
                 actions = buildList {
                     add(OverflowAction(container.t("common.action.history")) { session.historyOpen = true; refresh() })
                     add(OverflowAction(container.t("common.action.clear")) {
+                        session.invalidate()
                         if (session.tab == "validate") {
                             session.validateSource = ""
                             session.validation = ""
+                            session.formattedResult = ""
                             session.valid = null
                         } else {
                             session.properties = ""
@@ -115,11 +125,13 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
         }
         MooToolTabsRow(modifier = Modifier.mooConfigTabsRow()) {
             MooToolTab(container.t("config.tab.convert"), selected = session.tab == "convert", onClick = {
+                if (session.tab != "convert") session.invalidate()
                 session.tab = "convert"
                 session.error = ""
                 refresh()
             })
             MooToolTab(container.t("config.tab.validate"), selected = session.tab == "validate", onClick = {
+                if (session.tab != "validate") session.invalidate()
                 session.tab = "validate"
                 session.error = ""
                 refresh()
@@ -140,6 +152,7 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         session.properties,
                         {
                             applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                                session.invalidate()
                                 session.properties = it
                                 session.error = ""
                             }
@@ -148,23 +161,16 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         singleLine = false
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         MooButton(container.t("config.importProperties"), p5Toolbar = true, onClick = {
-                            importText(container, session, container.t("config.importProperties"))?.let {
-                                session.properties = it
-                                session.notice = container.t("json.notice.imported")
-                                container.toastSuccess(container.t("json.notice.imported"))
-                                session.error = ""
-                                refresh()
-                            }
+                            importText(container, session, container.t("config.importProperties"), toProperties = true) { refresh() }
                         })
                         MooButton(
                             container.t("config.exportProperties"),
                             enabled = ConfigWiringPresentation.exportTextActionEnabled(session.properties),
                             p5Toolbar = true,
                             onClick = {
-                                exportText(container, session, session.properties, "config.properties")
-                                refresh()
+                                exportText(container, session, session.properties, "config.properties") { refresh() }
                             },
                         )
                     }
@@ -179,20 +185,18 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                     MooButton(
                         container.t("config.toYaml"),
                         prominent = true,
-                        enabled = ConfigWiringPresentation.propertiesToYamlActionEnabled(session.properties),
+                        enabled = !session.busy && ConfigWiringPresentation.propertiesToYamlActionEnabled(session.properties),
                         p5Toolbar = true,
                         onClick = {
-                            convert(container, session, toYaml = true)
-                            refresh()
+                            convert(container, session, toYaml = true) { refresh() }
                         },
                     )
                     MooButton(
                         container.t("config.toProperties"),
-                        enabled = ConfigWiringPresentation.yamlToPropertiesActionEnabled(session.yaml),
+                        enabled = !session.busy && ConfigWiringPresentation.yamlToPropertiesActionEnabled(session.yaml),
                         p5Toolbar = true,
                         onClick = {
-                            convert(container, session, toYaml = false)
-                            refresh()
+                            convert(container, session, toYaml = false) { refresh() }
                         },
                     )
                 }
@@ -204,6 +208,7 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         session.yaml,
                         {
                             applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                                session.invalidate()
                                 session.yaml = it
                                 session.error = ""
                             }
@@ -212,23 +217,16 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         singleLine = false
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         MooButton(container.t("config.importYaml"), p5Toolbar = true, onClick = {
-                            importText(container, session, container.t("config.importYaml"))?.let {
-                                session.yaml = it
-                                session.notice = container.t("json.notice.imported")
-                                container.toastSuccess(container.t("json.notice.imported"))
-                                session.error = ""
-                                refresh()
-                            }
+                            importText(container, session, container.t("config.importYaml"), toProperties = false) { refresh() }
                         })
                         MooButton(
                             container.t("config.exportYaml"),
                             enabled = ConfigWiringPresentation.exportTextActionEnabled(session.yaml),
                             p5Toolbar = true,
                             onClick = {
-                                exportText(container, session, session.yaml, "config.yaml")
-                                refresh()
+                                exportText(container, session, session.yaml, "config.yaml") { refresh() }
                             },
                         )
                     }
@@ -250,14 +248,17 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         session.validateSource,
                         {
                             applyUserEditClearingStatusNotice({ session.notice }, { session.notice = it }) {
+                                session.invalidate()
                                 session.validateSource = it
+                                session.formattedResult = ""
+                                session.validation = ""
                                 session.error = ""
                                 session.valid = null
                             }
                             refresh()
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        singleLine = false
+                        singleLine = false, fieldModifier = Modifier.testTag("config-validation-source")
                     )
                 }
                 },
@@ -270,20 +271,18 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                     MooButton(
                         container.t("config.validate"),
                         prominent = true,
-                        enabled = ConfigWiringPresentation.validateYamlActionEnabled(session.validateSource),
+                        enabled = !session.busy && ConfigWiringPresentation.validateYamlActionEnabled(session.validateSource),
                         p5Toolbar = true,
                         onClick = {
-                            validate(container, session)
-                            refresh()
+                            validate(container, session) { refresh() }
                         },
                     )
                     MooButton(
                         container.t("config.format"),
-                        enabled = ConfigWiringPresentation.formatYamlActionEnabled(session.validateSource),
+                        enabled = !session.busy && ConfigWiringPresentation.formatYamlActionEnabled(session.validateSource),
                         p5Toolbar = true,
                         onClick = {
-                        format(container, session)
-                        refresh()
+                        format(container, session) { refresh() }
                     })
                 }
                 },
@@ -296,6 +295,16 @@ fun ConfigConvertScreen(container: AppContainer, detached: Boolean) {
                         null -> MooStatusKind.Neutral
                     }
                     val dark = MooTheme.dark
+                    if (session.formattedResult.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(container.t("reformat.result"), color = colors.textSecondary, fontSize = 12.sp)
+                            Spacer(Modifier.weight(1f))
+                            MooButton(container.t("common.action.copy"), p5Toolbar = true, onClick = {
+                                if (container.copyText(session.formattedResult)) container.toastSuccess(container.t("common.copied"))
+                            })
+                        }
+                        MooTextField(session.formattedResult, {}, modifier = Modifier.weight(2f).fillMaxWidth(), singleLine = false, readOnly = true, mono = true, fieldModifier = Modifier.testTag("config-formatted-result"))
+                    }
                     Column(
                         Modifier.weight(1f).fillMaxWidth()
                             .clip(RoundedCornerShape(7.dp))
@@ -359,84 +368,93 @@ private fun ConfigIoPanes(
     middle: @Composable () -> Unit,
     right: @Composable () -> Unit
 ) {
-    IoThreePaneRow(container, settings, paneKey, middleRatio, minRight, modifier, left, middle, right)
+    BoxWithConstraints(modifier) {
+        if (maxWidth.value < 620f) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth()) { left() }
+                Column(Modifier.height(96.dp).fillMaxWidth()) { middle() }
+                Column(Modifier.weight(1f).fillMaxWidth()) { right() }
+            }
+        } else IoThreePaneRow(container, settings, paneKey, middleRatio, minRight, Modifier.fillMaxSize(), left, middle, right)
+    }
 }
 
-private fun convert(container: AppContainer, session: ConfigSession, toYaml: Boolean) {
-    val input = if (toYaml) session.properties else session.yaml
+private fun <T> runConfigTask(
+    container: AppContainer, session: ConfigSession, onChanged: () -> Unit,
+    dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
+    operation: (ConfigSessionSnapshot) -> T,
+    apply: (T, ConfigSessionSnapshot) -> Unit
+) {
+    val request = session.begin() ?: return
+    session.error = ""
+    session.notice = container.t("common.processing")
+    onChanged()
+    container.scope.launch(dispatcher) {
+        val result = runCatching { operation(request.snapshot) }
+        withContext(Dispatchers.Swing) {
+            if (!session.finish(request)) return@withContext
+            result.fold(onSuccess = { apply(it, request.snapshot) }, onFailure = {
+                session.notice = ""
+                notifyConfigFailure(container, session, messageFor(container, it), it)
+            })
+            onChanged()
+        }
+    }
+}
+
+private fun convert(container: AppContainer, session: ConfigSession, toYaml: Boolean, onChanged: () -> Unit) {
     val summary = container.t(if (toYaml) "config.toYaml" else "config.toProperties")
-    val outcome = if (toYaml) {
-        ConfigWiringPresentation.runToYaml(session.properties)
-    } else {
-        ConfigWiringPresentation.runToProperties(session.yaml)
-    }
-    when (outcome) {
-        is ConfigWiringPresentation.ConvertOutcome.Success -> {
-            val output = outcome.output
-            if (toYaml) session.yaml = output else session.properties = output
-            session.error = ""
-            session.notice = summary
-            container.toastSuccess(summary)
-            container.history.save(
-                ToolId.YmlProperties.id,
-                summary,
-                summary,
-                input,
-                output,
-                ConfigHistoryMetadata.encodeConvert(toYaml = toYaml),
-            )
-        }
-        is ConfigWiringPresentation.ConvertOutcome.Failure -> {
-            session.notice = ""
-            val message = messageFor(container, outcome.error)
-            notifyConfigFailure(container, session, message, outcome.error)
+    runConfigTask(container, session, onChanged, operation = { snapshot ->
+        if (toYaml) ConfigWiringPresentation.runToYaml(snapshot.properties) else ConfigWiringPresentation.runToProperties(snapshot.yaml)
+    }) { outcome, snapshot ->
+        when (outcome) {
+            is ConfigWiringPresentation.ConvertOutcome.Success -> {
+                val output = outcome.output
+                if (toYaml) session.yaml = output else session.properties = output
+                session.error = ""
+                session.notice = summary
+                container.toastSuccess(summary)
+                container.history.save(ToolId.YmlProperties.id, summary, summary,
+                    if (toYaml) snapshot.properties else snapshot.yaml, output, ConfigHistoryMetadata.encodeConvert(toYaml))
+            }
+            is ConfigWiringPresentation.ConvertOutcome.Failure -> {
+                session.notice = ""
+                notifyConfigFailure(container, session, messageFor(container, outcome.error), outcome.error)
+            }
         }
     }
 }
 
-private fun validate(container: AppContainer, session: ConfigSession) {
-    val result = ConfigWiringPresentation.runValidate(session.validateSource)
-    session.valid = result.valid
-    session.validation = if (result.valid) container.t("config.valid") else container.t("config.invalid", mapOf("message" to result.message))
-    session.error = if (result.valid) "" else session.validation
-    val notice = if (result.valid) container.t("config.valid") else ""
-    session.notice = notice
-    if (result.valid) container.toastSuccess(notice)
-    container.history.save(
-        ToolId.YmlProperties.id,
-        container.t("config.validate"),
-        container.t("config.validate"),
-        session.validateSource,
-        session.validation,
-        ConfigHistoryMetadata.VALIDATE,
-    )
+private fun validate(container: AppContainer, session: ConfigSession, onChanged: () -> Unit) {
+    runConfigTask(container, session, onChanged, operation = { ConfigWiringPresentation.runValidate(it.validateSource) }) { result, snapshot ->
+        session.valid = result.valid
+        session.validation = if (result.valid) container.t("config.valid") else container.t("config.invalid", mapOf("message" to result.message))
+        session.error = if (result.valid) "" else session.validation
+        session.notice = if (result.valid) container.t("config.valid") else ""
+        if (result.valid) container.toastSuccess(session.notice)
+        container.history.save(ToolId.YmlProperties.id, container.t("config.validate"), container.t("config.validate"),
+            snapshot.validateSource, session.validation, ConfigHistoryMetadata.encodeValidation(result.valid))
+    }
 }
 
-private fun format(container: AppContainer, session: ConfigSession) {
-    val input = session.validateSource
-    when (val outcome = ConfigWiringPresentation.runFormat(input)) {
-        is ConfigWiringPresentation.ConvertOutcome.Success -> {
-            val output = outcome.output
-            session.validateSource = output
-            session.valid = true
-            session.validation = container.t("config.valid")
-            session.error = ""
-            session.notice = container.t("config.format")
-            container.toastSuccess(session.notice)
-            container.history.save(
-                ToolId.YmlProperties.id,
-                container.t("config.format"),
-                container.t("config.format"),
-                input,
-                output,
-                ConfigHistoryMetadata.FORMAT,
-            )
-        }
-        is ConfigWiringPresentation.ConvertOutcome.Failure -> {
-            session.valid = false
-            session.notice = ""
-            val message = messageFor(container, outcome.error)
-            notifyConfigFailure(container, session, message, outcome.error)
+private fun format(container: AppContainer, session: ConfigSession, onChanged: () -> Unit) {
+    runConfigTask(container, session, onChanged, operation = { ConfigWiringPresentation.runFormat(it.validateSource) }) { outcome, snapshot ->
+        when (outcome) {
+            is ConfigWiringPresentation.ConvertOutcome.Success -> {
+                session.formattedResult = outcome.output
+                session.valid = true
+                session.validation = container.t("config.valid")
+                session.error = ""
+                session.notice = container.t("config.format")
+                container.toastSuccess(session.notice)
+                container.history.save(ToolId.YmlProperties.id, container.t("config.format"), container.t("config.format"),
+                    snapshot.validateSource, outcome.output, ConfigHistoryMetadata.FORMAT)
+            }
+            is ConfigWiringPresentation.ConvertOutcome.Failure -> {
+                session.valid = false
+                session.notice = ""
+                notifyConfigFailure(container, session, messageFor(container, outcome.error), outcome.error)
+            }
         }
     }
 }
@@ -450,47 +468,46 @@ private fun messageFor(container: AppContainer, error: Throwable): String {
     }
 }
 
-private fun importText(container: AppContainer, session: ConfigSession, title: String): String? {
-    val file = chooseFileWithExportDirectory(container, save = false, title = title) ?: return null
-    return when (val outcome = ConfigWiringPresentation.runReadImportFile(file)) {
-        is ConfigWiringPresentation.ImportOutcome.Success -> {
-            persistToolsExportDirectory(container, file)
-            outcome.content
-        }
-        is ConfigWiringPresentation.ImportOutcome.Failure -> {
-            val message = container.t(
-                "reformat.error.read",
-                mapOf("message" to (outcome.error.message ?: file.path)),
-            )
-            session.notice = message
-            notifyConfigFailure(container, session, message, outcome.error, toastIo = true)
-            null
+private fun importText(container: AppContainer, session: ConfigSession, title: String, toProperties: Boolean, onChanged: () -> Unit) {
+    val file = chooseFileWithExportDirectory(container, save = false, title = title) ?: return
+    session.invalidate()
+    runConfigTask(container, session, onChanged, dispatcher = Dispatchers.IO, operation = { ConfigWiringPresentation.runReadImportFile(file) }) { outcome, _ ->
+        when (outcome) {
+            is ConfigWiringPresentation.ImportOutcome.Success -> {
+                if (toProperties) session.properties = outcome.content else session.yaml = outcome.content
+                persistToolsExportDirectory(container, file)
+                session.notice = container.t("json.notice.imported")
+                session.error = ""
+                container.toastSuccess(session.notice)
+            }
+            is ConfigWiringPresentation.ImportOutcome.Failure -> {
+                val message = container.t("reformat.error.read", mapOf("message" to (outcome.error.message ?: file.path)))
+                session.notice = ""
+                notifyConfigFailure(container, session, message, outcome.error, toastIo = true)
+            }
         }
     }
 }
 
-private fun exportText(container: AppContainer, session: ConfigSession, content: String, kindKey: String) {
+private fun exportText(container: AppContainer, session: ConfigSession, content: String, kindKey: String, onChanged: () -> Unit) {
     val extension = if (kindKey == "config.yaml") "yml" else "properties"
-    val file = chooseFileWithExportDirectory(
-        container,
-        save = true,
-        title = container.t(kindKey),
-        defaultFileName = "config.$extension",
-    ) ?: return
-    when (val outcome = ConfigWiringPresentation.runWriteExportFile(file, content)) {
-        ConfigWiringPresentation.WriteExportOutcome.Success -> {
-            session.error = ""
-            session.notice = container.t("json.notice.exported")
-            persistToolsExportDirectory(container, file)
-            container.toastSuccess(container.t("json.notice.exported"))
-        }
-        is ConfigWiringPresentation.WriteExportOutcome.Failure -> {
-            val message = container.t(
-                "reformat.error.write",
-                mapOf("message" to (outcome.error.message ?: file.path)),
-            )
-            session.notice = message
-            notifyConfigFailure(container, session, message, outcome.error, toastIo = true)
+    val file = chooseFileWithExportDirectory(container, save = true, title = container.t(kindKey), defaultFileName = "config.$extension") ?: return
+    container.scope.launch(Dispatchers.IO) {
+        val outcome = ConfigWiringPresentation.runWriteExportFile(file, content)
+        withContext(Dispatchers.Swing) {
+            when (outcome) {
+                ConfigWiringPresentation.WriteExportOutcome.Success -> {
+                    session.error = ""
+                    session.notice = container.t("json.notice.exported")
+                    persistToolsExportDirectory(container, file)
+                    container.toastSuccess(session.notice)
+                }
+                is ConfigWiringPresentation.WriteExportOutcome.Failure -> {
+                    val message = container.t("reformat.error.write", mapOf("message" to (outcome.error.message ?: file.path)))
+                    notifyConfigFailure(container, session, message, outcome.error, toastIo = true)
+                }
+            }
+            onChanged()
         }
     }
 }

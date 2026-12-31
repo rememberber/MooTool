@@ -1,6 +1,9 @@
 package com.rememberber.mootool.next.compose.ui.components
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,10 +26,20 @@ fun IoThreePaneRow(
     modifier: Modifier,
     left: @Composable () -> Unit,
     middle: @Composable () -> Unit,
-    right: @Composable () -> Unit
+    right: @Composable () -> Unit,
+    stackWhenNarrow: Boolean = false,
+    compactMiddleHeight: Float = 96f
 ) {
     BoxWithConstraints(modifier) {
         val innerWidth = maxWidth.value
+        if (stackWhenNarrow && innerWidth < 240f + 110f + minRight + 20f) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth()) { left() }
+                Column(Modifier.height(compactMiddleHeight.dp).fillMaxWidth()) { middle() }
+                Column(Modifier.weight(1f).fillMaxWidth()) { right() }
+            }
+            return@BoxWithConstraints
+        }
         val minLeft = 240f
         val minMiddle = 110f
         val paneHandle = 10f
@@ -63,10 +76,18 @@ fun IoTwoPaneRow(
     defaultLeftFraction: Float,
     modifier: Modifier,
     left: @Composable () -> Unit,
-    right: @Composable () -> Unit
+    right: @Composable () -> Unit,
+    stackWhenNarrow: Boolean = false
 ) {
     BoxWithConstraints(modifier) {
         val innerWidth = maxWidth.value
+        if (stackWhenNarrow && innerWidth < minLeft + minRight + 10f) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth()) { left() }
+                Column(Modifier.weight(1f).fillMaxWidth()) { right() }
+            }
+            return@BoxWithConstraints
+        }
         val paneHandle = 10f
         val maxLeft = (innerWidth - paneHandle - minRight).coerceAtLeast(minLeft)
         val defaultLeft = (innerWidth * defaultLeftFraction).coerceIn(minLeft, maxLeft)

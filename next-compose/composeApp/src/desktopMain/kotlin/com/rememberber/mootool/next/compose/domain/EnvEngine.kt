@@ -24,9 +24,9 @@ enum class EnvDisplayScope { User, System, Process }
 
 enum class EnvPersistScope { User, System }
 
-enum class EnvErrorCode { INVALID_NAME, INVALID_VALUE, PERMISSION, COMMAND_FAILED, UNSUPPORTED }
+enum class EnvErrorCode { INVALID_NAME, INVALID_VALUE, PERMISSION, COMMAND_FAILED, UNSUPPORTED, CONFLICT }
 
-data class EnvEntry(val key: String, val value: String)
+data class EnvEntry(val key: String, val value: String, val registryType: Int? = null)
 
 data class EnvSnapshot(
     val process: List<EnvEntry>,
@@ -35,7 +35,9 @@ data class EnvSnapshot(
     val system: List<EnvEntry>,
     val userFile: String,
     val systemFile: String,
-    val shellProfile: String
+    val shellProfile: String,
+    val userFingerprint: String? = null,
+    val systemFingerprint: String? = null
 )
 
 data class EnvWriteResult(
@@ -71,6 +73,9 @@ data class EnvStoreConfig(
                     OsFamily.Linux -> home.resolve(".profile")
                     OsFamily.Windows -> home.resolve(".unused-compose-env-profile")
                 },
+                installShellHook = false,
+                allowElevation = false,
+                applyLaunchctl = false,
                 osFamily = os
             )
         }
@@ -151,18 +156,24 @@ object EnvEngine {
         val process = System.getenv().entries
             .map { EnvEntry(it.key, it.value ?: "") }
             .sortedBy { it.key.lowercase() }
+        val userFile=if(config.osFamily!=OsFamily.Windows) ReviewedLocalFile.read(config.userFile,MAX_FILE) else null
+        val systemFile=if(config.osFamily!=OsFamily.Windows) ReviewedLocalFile.read(config.systemFile,MAX_FILE) else null
+        val user=userFile?.let{parseContent(it.text)}?:WindowsEnvironment.read(EnvPersistScope.User)
+        val system=systemFile?.let{parseContent(it.text)}?:WindowsEnvironment.read(EnvPersistScope.System)
         return EnvSnapshot(
             process = process,
             runtime = runtimeEntries(),
-            user = persistentEntries(config, EnvPersistScope.User),
-            system = persistentEntries(config, EnvPersistScope.System),
-            userFile = config.userFile.toString(),
-            systemFile = config.systemFile.toString(),
-            shellProfile = config.shellProfile.toString()
+            user = user,
+            system = system,
+            userFile = if(userFile==null) WindowsEnvironment.label(EnvPersistScope.User) else userFile.path.toString(),
+            systemFile = if(systemFile==null) WindowsEnvironment.label(EnvPersistScope.System) else systemFile.path.toString(),
+            shellProfile = config.shellProfile.toString(),
+            userFingerprint = userFile?.fingerprint?:WindowsEnvironment.fingerprint(user),
+            systemFingerprint = systemFile?.fingerprint?:WindowsEnvironment.fingerprint(system)
         )
     }
 
-    fun previewDiff(snapshot: EnvSnapshot, scope: EnvPersistScope, key: String, value: String?): String {
+    fun previewDiff(snapshot: EnvSnapshot, scope: EnvPersistScope, key: String, value: String?, reveal: Boolean = true): String {
         val current = when (scope) {
             EnvPersistScope.User -> snapshot.user
             EnvPersistScope.System -> snapshot.system
@@ -171,77 +182,62 @@ object EnvEngine {
         return buildString {
             appendLine(if (scope == EnvPersistScope.User) "user" else "system")
             appendLine(file)
-            appendLine("$key: ${current ?: "(absent)"}")
-            appendLine("→ ${value ?: "(delete)"}")
+            appendLine("$key: ${current?.let{if(reveal)it else "[redacted]"} ?: "(absent)"}")
+            appendLine("→ ${value?.let{if(reveal)it else "[redacted]"} ?: "(delete)"}")
         }.trimEnd()
     }
 
-    fun set(config: EnvStoreConfig, scope: EnvPersistScope, key: String, value: String): EnvWriteResult =
-        write(config, scope, key, value)
+    fun set(config: EnvStoreConfig, scope: EnvPersistScope, key: String, value: String, reviewed: EnvSnapshot? = null): EnvWriteResult =
+        write(config, scope, key, value, reviewed)
 
-    fun delete(config: EnvStoreConfig, scope: EnvPersistScope, key: String): EnvWriteResult =
-        write(config, scope, key, null)
+    fun delete(config: EnvStoreConfig, scope: EnvPersistScope, key: String, reviewed: EnvSnapshot? = null): EnvWriteResult =
+        write(config, scope, key, null, reviewed)
 
-    fun formatExport(snapshot: EnvSnapshot): String = buildString {
+    fun formatExport(snapshot: EnvSnapshot, reveal: Boolean = true): String = buildString {
         appendLine(EnvExportSections.USER)
-        snapshot.user.forEach { appendLine("${it.key}=${it.value}") }
+        snapshot.user.forEach { appendLine("${it.key}=${if(reveal)it.value else "[redacted]"}") }
         appendLine()
         appendLine(EnvExportSections.SYSTEM)
-        snapshot.system.forEach { appendLine("${it.key}=${it.value}") }
+        snapshot.system.forEach { appendLine("${it.key}=${if(reveal)it.value else "[redacted]"}") }
         appendLine()
         appendLine(EnvExportSections.PROCESS)
-        snapshot.process.forEach { appendLine("${it.key}=${it.value}") }
+        snapshot.process.forEach { appendLine("${it.key}=${if(reveal)it.value else "[redacted]"}") }
         appendLine()
         appendLine(EnvExportSections.RUNTIME_COMPOSE)
-        snapshot.runtime.forEach { appendLine("${it.key}=${it.value}") }
+        snapshot.runtime.forEach { appendLine("${it.key}=${if(reveal)it.value else "[redacted]"}") }
     }
 
-    private fun write(config: EnvStoreConfig, scope: EnvPersistScope, key: String, value: String?): EnvWriteResult {
-        validateName(key)
-        if (value != null) validateValue(value)
-        val before = snapshot(config)
-        val diff = previewDiff(before, scope, key, value)
-        if (config.osFamily == OsFamily.Windows) {
-            writeWindows(config, scope, key, value)
-            val after = snapshot(config)
-            return EnvWriteResult(after, null, diff)
-        }
-        val destination = if (scope == EnvPersistScope.User) config.userFile else config.systemFile
-        val current = readFileOrEmpty(destination)
-        val shellExport = scope == EnvPersistScope.User || config.osFamily == OsFamily.Mac
-        val content = updateContent(current, key, value, shellExport)
-        val backup = backupIfPresent(config, scope, destination)
-        if (scope == EnvPersistScope.User) {
-            destination.parent?.createDirectories()
-            atomicWrite(destination, content, ownerOnly = true)
-            if (config.installShellHook) ensureShellHook(config)
-            if (config.applyLaunchctl && config.osFamily == OsFamily.Mac) {
-                val args = if (value == null) listOf("unsetenv", key) else listOf("setenv", key, value)
-                runCatching { runCommand(listOf("/bin/launchctl") + args, 30_000) }
+    private const val MAX_FILE=2*1024*1024
+    private fun write(config: EnvStoreConfig, scope: EnvPersistScope, key: String, value: String?, reviewed: EnvSnapshot?): EnvWriteResult {
+        validateName(key);if(value!=null)validateValue(value)
+        try{
+            val before=snapshot(config)
+            val expected=reviewed?:before
+            val expectedHash=if(scope==EnvPersistScope.User)expected.userFingerprint else expected.systemFingerprint
+            val currentHash=if(scope==EnvPersistScope.User)before.userFingerprint else before.systemFingerprint
+            val expectedPath=if(scope==EnvPersistScope.User)expected.userFile else expected.systemFile
+            val currentPath=if(scope==EnvPersistScope.User)before.userFile else before.systemFile
+            if(expectedHash==null||expectedHash!=currentHash||expectedPath!=currentPath)throw EnvException(EnvErrorCode.CONFLICT,"Reviewed scope changed")
+            val diff=previewDiff(before,scope,key,value,reveal=false)
+            if(config.osFamily==OsFamily.Windows){
+                val rows=if(scope==EnvPersistScope.User)before.user else before.system
+                val backup=WindowsEnvironment.write(config,scope,key,value,rows)
+                return EnvWriteResult(snapshot(config),backup?.toString(),diff)
             }
-        } else {
-            try {
-                atomicWrite(destination, content, ownerOnly = false)
-            } catch (error: IOException) {
-                if (!config.allowElevation) {
-                    throw EnvException(EnvErrorCode.PERMISSION, error.message ?: destination.toString())
-                }
-                writeElevated(config, destination, content)
-            }
-        }
-        val after = snapshot(config)
-        return EnvWriteResult(after, backup?.toString(), diff)
-    }
-
-    private fun persistentEntries(config: EnvStoreConfig, scope: EnvPersistScope): List<EnvEntry> {
-        if (config.osFamily == OsFamily.Windows) return readWindows(scope)
-        val path = if (scope == EnvPersistScope.User) config.userFile else config.systemFile
-        if (path.toString().isEmpty()) return emptyList()
-        return try {
-            parseContent(readFileOrEmpty(path))
-        } catch (error: IOException) {
-            throw EnvException(classifyIo(error), error.message ?: path.toString())
-        }
+            val destination=if(scope==EnvPersistScope.User)config.userFile else config.systemFile
+            val current=ReviewedLocalFile.read(destination,MAX_FILE)
+            if(current.fingerprint!=expectedHash||current.path.toString()!=expectedPath)throw ReviewedLocalFile.Conflict()
+            val shellExport=scope==EnvPersistScope.User||config.osFamily==OsFamily.Mac
+            val content=updateContent(current.text,key,value,shellExport)
+            if(content==current.text)return EnvWriteResult(before,null,diff)
+            val backup=if(current.exists)ReviewedLocalFile.backup(config.backupDir,"environment-${scope.name.lowercase()}-${stamp.format(Instant.now())}-${java.util.UUID.randomUUID()}.bak",current.text) else null
+            ReviewedLocalFile.replace(destination,current,content,MAX_FILE,scope==EnvPersistScope.User)
+            // Test-injected legacy opt-in only. Production never edits shell startup or launchctl.
+            if(scope==EnvPersistScope.User&&config.installShellHook)ensureShellHook(config)
+            return EnvWriteResult(snapshot(config),backup?.toString(),diff)
+        }catch(e:ReviewedLocalFile.Conflict){throw EnvException(EnvErrorCode.CONFLICT,"Reviewed scope changed")}
+        catch(e:EnvException){throw e}
+        catch(e:IOException){throw EnvException(classifyIo(e),"File operation failed")}
     }
 
     private fun runtimeEntries(): List<EnvEntry> {
@@ -261,143 +257,15 @@ object EnvEngine {
         return (product + fromSystem).sortedBy { it.key.lowercase() }
     }
 
-    private fun readFileOrEmpty(path: Path): String {
-        if (!path.exists()) return ""
-        if (!path.isRegularFile()) throw IOException("Not a regular file: $path")
-        return path.readText(StandardCharsets.UTF_8)
-    }
-
-    private fun backupIfPresent(config: EnvStoreConfig, scope: EnvPersistScope, destination: Path): Path? {
-        if (!destination.exists() || !destination.isRegularFile()) return null
-        config.backupDir.createDirectories()
-        val name = "environment-${scope.name.lowercase()}-${stamp.format(Instant.now())}.bak"
-        val backup = config.backupDir.resolve(name)
-        Files.copy(destination, backup, StandardCopyOption.REPLACE_EXISTING)
-        return backup
-    }
-
-    private fun atomicWrite(destination: Path, content: String, ownerOnly: Boolean) {
-        destination.parent?.createDirectories()
-        val temp = destination.resolveSibling("${destination.fileName}.tmp-${ProcessHandle.current().pid()}")
-        Files.writeString(
-            temp,
-            content,
-            StandardCharsets.UTF_8,
-            StandardOpenOption.CREATE,
-            StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE
-        )
-        if (ownerOnly) {
-            runCatching {
-                val file = temp.toFile()
-                file.setReadable(false, false)
-                file.setWritable(false, false)
-                file.setExecutable(false, false)
-                file.setReadable(true, true)
-                file.setWritable(true, true)
-            }
-        }
-        try {
-            Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: IOException) {
-            Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
-    private fun ensureShellHook(config: EnvStoreConfig) {
-        val profile = config.shellProfile
-        val current = if (profile.exists()) profile.readText(StandardCharsets.UTF_8) else ""
-        if (current.contains(SHELL_HOOK_BEGIN)) return
-        if (profile.exists() && profile.isRegularFile()) {
-            backupIfPresent(config, EnvPersistScope.User, profile)
-        }
-        val quoted = shellQuote(config.userFile.toString())
-        val block = "$SHELL_HOOK_BEGIN\n[ -f $quoted ] && . $quoted\n$SHELL_HOOK_END\n"
-        val separator = if (current.isEmpty() || current.endsWith("\n")) "" else "\n"
-        profile.parent?.createDirectories()
-        profile.writeText(current + separator + block, StandardCharsets.UTF_8)
-    }
-
-    private fun writeElevated(config: EnvStoreConfig, destination: Path, content: String) {
-        config.backupDir.createDirectories()
-        val temporary = config.backupDir.resolve("mootool-env-elevated-${ProcessHandle.current().pid()}.tmp")
-        Files.writeString(temporary, content, StandardCharsets.UTF_8)
-        try {
-            when (config.osFamily) {
-                OsFamily.Mac -> {
-                    val command = "/bin/cp ${shellQuote(temporary.toString())} ${shellQuote(destination.toString())} && /usr/bin/chmod 644 ${shellQuote(destination.toString())}"
-                    val script = "do shell script ${appleScriptString(command)} with administrator privileges"
-                    runCommand(listOf("/usr/bin/osascript", "-e", script), 120_000)
-                }
-                OsFamily.Linux -> runCommand(
-                    listOf("/usr/bin/pkexec", "/bin/sh", "-c", "/bin/cp \"\$1\" \"\$2\" && /bin/chmod 644 \"\$2\"", "mootool-next-compose", temporary.toString(), destination.toString()),
-                    120_000
-                )
-                OsFamily.Windows -> throw EnvException(EnvErrorCode.UNSUPPORTED, "UNSUPPORTED")
-            }
-        } catch (error: EnvException) {
-            throw error
-        } catch (error: Exception) {
-            throw EnvException(classifyIo(error), error.message ?: destination.toString())
-        } finally {
-            runCatching { Files.deleteIfExists(temporary) }
-        }
-    }
-
-    private fun readWindows(scope: EnvPersistScope): List<EnvEntry> {
-        val target = if (scope == EnvPersistScope.User) "User" else "Machine"
-        val script = """
-            [Console]::OutputEncoding=[Text.Encoding]::UTF8
-            [Environment]::GetEnvironmentVariables([EnvironmentVariableTarget]::$target).GetEnumerator() |
-              Sort-Object Name |
-              ForEach-Object { '{0}={1}' -f ${'$'}_.Key, (${'$'}_.Value -replace '`n',' ') }
-        """.trimIndent()
-        val output = runCommand(listOf("powershell.exe", "-NoProfile", "-Command", script), 30_000)
-        return output.lineSequence()
-            .map { it.trim() }
-            .filter { it.contains('=') }
-            .map { line ->
-                val index = line.indexOf('=')
-                EnvEntry(line.substring(0, index), line.substring(index + 1))
-            }
-            .sortedBy { it.key.lowercase() }
-            .toList()
-    }
-
-    private fun writeWindows(config: EnvStoreConfig, scope: EnvPersistScope, key: String, value: String?) {
-        val target = if (scope == EnvPersistScope.User) "User" else "Machine"
-        val psValue = if (value == null) "${'$'}null" else "'${psQuote(value)}'"
-        val script = "[Environment]::SetEnvironmentVariable('${psQuote(key)}',$psValue,[EnvironmentVariableTarget]::$target)"
-        val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-        if (scope == EnvPersistScope.User) {
-            runCommand(listOf("powershell.exe", "-NoProfile", "-EncodedCommand", encoded), 30_000)
-            return
-        }
-        if (!config.allowElevation) throw EnvException(EnvErrorCode.PERMISSION, "PERMISSION")
-        val elevated = "${'$'}p=Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile','-EncodedCommand','$encoded'); exit ${'$'}p.ExitCode"
-        runCommand(listOf("powershell.exe", "-NoProfile", "-Command", elevated), 120_000)
-    }
-
-    private fun runCommand(command: List<String>, timeoutMs: Long): String {
-        return try {
-            val process = ProcessBuilder(command).start()
-            val stdout = process.inputStream.readBytes()
-            val stderr = process.errorStream.readBytes()
-            val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                throw EnvException(EnvErrorCode.COMMAND_FAILED, "TIMEOUT")
-            }
-            if (process.exitValue() != 0) {
-                val message = stderr.decodeToString().ifBlank { stdout.decodeToString() }.ifBlank { "${command.first()} exited ${process.exitValue()}" }
-                throw EnvException(classifyIo(IOException(message)), message.trim())
-            }
-            stdout.decodeToString()
-        } catch (error: EnvException) {
-            throw error
-        } catch (error: IOException) {
-            throw EnvException(classifyIo(error), error.message ?: command.first())
-        }
+    private fun ensureShellHook(config:EnvStoreConfig){
+        val profile=config.shellProfile
+        val snapshot=ReviewedLocalFile.read(profile,MAX_FILE)
+        if(snapshot.text.contains(SHELL_HOOK_BEGIN))return
+        if(snapshot.exists)ReviewedLocalFile.backup(config.backupDir,"shell-profile-${java.util.UUID.randomUUID()}.bak",snapshot.text)
+        val quoted=shellQuote(config.userFile.toString())
+        val block="$SHELL_HOOK_BEGIN\n[ -f $quoted ] && . $quoted\n$SHELL_HOOK_END\n"
+        val separator=if(snapshot.text.isEmpty()||snapshot.text.endsWith("\n"))"" else "\n"
+        ReviewedLocalFile.replace(profile,snapshot,snapshot.text+separator+block,MAX_FILE,true)
     }
 
     private fun classifyIo(error: Throwable): EnvErrorCode {

@@ -1,0 +1,12 @@
+                    val fixtureArchive=args.singleOrNull{it.startsWith("--fixture-install=")}
+                    if(fixtureArchive!=null && !readyStartup){
+                        try {
+                            withTimeout(25_000){while(!window.isShowing)delay(100)}
+                            withContext(Dispatchers.IO){
+                                container.sessions.save("p6-fixture", "{\"draft\":\"signed restart retained\"}")
+                                container.noteVault().write("fixture.md","synthetic restart note retained")
+                                com.rememberber.mootool.next.compose.update.FixtureInstall.prepare(container,java.nio.file.Path.of(fixtureArchive.substringAfter('=')))
+                            }
+                            quit()
+                        }catch(e:Exception){e.printStackTrace();container.close();exitApplication()}
+                    }

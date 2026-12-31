@@ -1,6 +1,7 @@
 package com.rememberber.mootool.next.compose.features.hardware
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,8 +36,11 @@ import com.rememberber.mootool.next.compose.domain.HardwareEngine
 import com.rememberber.mootool.next.compose.domain.HardwareWiringPresentation
 import com.rememberber.mootool.next.compose.domain.HardwareTab
 import com.rememberber.mootool.next.compose.model.ToolId
+import com.rememberber.mootool.next.compose.ui.components.MooOverlay
+import com.rememberber.mootool.next.compose.ui.components.mooDialogSurface
 import com.rememberber.mootool.next.compose.ui.components.MooButton
 import com.rememberber.mootool.next.compose.ui.components.MooToolTab
+import com.rememberber.mootool.next.compose.ui.components.MooToolTabsRow
 import com.rememberber.mootool.next.compose.ui.components.MooPageTitle
 import com.rememberber.mootool.next.compose.ui.components.mooToolbarBackground
 import com.rememberber.mootool.next.compose.ui.components.mooHardwareStatRow
@@ -59,10 +63,14 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HardwareScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.hardwareSession() }
-    val revision by container.sessionManager.revision.collectAsState()
+    // Read the revision in this screen scope: the selected section, snapshot,
+    // and privacy flags are plain session fields, not Compose mutable state.
+    // Reading only in the toolbar left the body on the previous hardware tab.
+    val revision = container.sessionManager.revision.collectAsState().value
     val colors = MooTheme.colors
     val scope = rememberCoroutineScope()
     var collectJob by remember { mutableStateOf<Job?>(null) }
+    var pendingCopy by remember { mutableStateOf<String?>(null) }
 
     fun persist() {
         container.sessionManager.bump()
@@ -72,11 +80,14 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     fun collect() {
         collectJob?.cancel()
         session.loading = true
+        session.snapshot = null
+        pendingCopy = null
+        val reveal = session.revealSensitive
         session.error = ""
         persist()
         collectJob = scope.launch(Dispatchers.Default) {
             val outcome = try {
-                when (val collected = HardwareWiringPresentation.runCollect()) {
+                when (val collected = HardwareWiringPresentation.runCollect(revealSensitive = reveal)) {
                     is HardwareWiringPresentation.CollectOutcome.Success -> Result.success(collected.snapshot)
                     is HardwareWiringPresentation.CollectOutcome.Failure -> Result.failure(collected.error)
                 }
@@ -104,12 +115,25 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
     OnToolLeaveUnlessDetached(container, ToolId.Hardware) {
         collectJob?.cancel()
         session.loading = false
+        session.revealSensitive=false
+        session.snapshot=null
+        pendingCopy=null
+        persist()
     }
 
     val snapshot = session.snapshot
     val groups = snapshot?.sections?.get(session.tab).orEmpty()
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
+        val hardwareTabs: @Composable () -> Unit = {
+            HardwareTab.entries.forEach { tab ->
+                MooToolTab(
+                    container.t(tabKey(tab)),
+                    selected = session.tab == tab,
+                    onClick = { session.tab = tab; pendingCopy=null; if(session.revealSensitive){session.revealSensitive=false;collect()} else persist() }
+                )
+            }
+        }
         Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.toolbar).mooToolbarBackground().padding(horizontal = 12.dp),
@@ -118,15 +142,10 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
         ) {
             MooPageTitle(container.t("hardware.title"))
             if (revision < 0) Spacer(Modifier.width(0.dp))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
-                HardwareTab.entries.forEach { tab ->
-                    MooToolTab(
-                        container.t(tabKey(tab)),
-                        selected = session.tab == tab,
-                        onClick = { session.tab = tab; persist() }
-                    )
+            if (overflow) Spacer(Modifier.weight(1f)) else
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+                    hardwareTabs()
                 }
-            }
             Text(
                 snapshot?.collectedAt?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("HH:mm:ss")).orEmpty(),
                 color = colors.textMuted,
@@ -136,7 +155,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Checkbox(session.revealSensitive, {
                     session.revealSensitive = it
-                    persist()
+                    collect()
                 })
                 Text(container.t("hardware.revealSerials"), color = colors.textMuted, fontSize = 10.sp)
             }
@@ -160,6 +179,7 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
                         ) {
                         if (snapshot == null) return@OverflowAction
                         val text = HardwareEngine.plainText(snapshot, session.tab, session.revealSensitive) { container.t(it) }
+                        if(session.revealSensitive){pendingCopy=text;return@OverflowAction}
                         if (!container.copyText(text)) {
                             val message = container.t("common.copyFailed")
                             notifyHardwareFailure(
@@ -175,6 +195,11 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
                     if (!detached) add(OverflowAction(container.t("app.tool.detach")) { container.sessionManager.detach(ToolId.Hardware) })
                 }
             )
+        }
+        if (overflow) {
+            // Keep all five hardware sections reachable on narrow/translated
+            // windows instead of squeezing their text to zero in the toolbar.
+            MooToolTabsRow(Modifier.horizontalScroll(rememberScrollState())) { hardwareTabs() }
         }
         Column(
             Modifier
@@ -232,6 +257,17 @@ fun HardwareScreen(container: AppContainer, detached: Boolean) {
         }
         }
     }
+    }
+    pendingCopy?.let { text ->
+        MooOverlay(onDismiss={pendingCopy=null}) {
+            Column(Modifier.width(360.dp).mooDialogSurface().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text(container.t("hardware.copySensitive"),color=colors.textPrimary)
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    MooButton(container.t("hardware.copy"),prominent=true,onClick={pendingCopy=null;if(session.revealSensitive&&!session.loading)container.copyText(text)})
+                    MooButton(container.t("common.cancel"),onClick={pendingCopy=null})
+                }
+            }
+        }
     }
 }
 

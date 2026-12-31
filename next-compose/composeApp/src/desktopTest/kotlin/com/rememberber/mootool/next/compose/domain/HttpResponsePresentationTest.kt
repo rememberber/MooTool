@@ -82,6 +82,8 @@ class HttpResponsePresentationTest {
                 HttpResponsePresentation.runWriteResponseBytes(ok, bytes),
             )
             assertTrue(bytes.contentEquals(ok.readBytes()))
+            assertTrue(HttpResponsePresentation.runWriteResponseBytes(ok,byteArrayOf(0)) is HttpResponsePresentation.WriteExportOutcome.Failure)
+            assertTrue(bytes.contentEquals(ok.readBytes()))
         } finally {
             dir.deleteRecursively()
         }

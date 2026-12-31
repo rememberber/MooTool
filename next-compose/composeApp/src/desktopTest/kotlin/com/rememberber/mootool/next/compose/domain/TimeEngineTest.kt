@@ -71,4 +71,13 @@ class TimeEngineTest {
         val utc = TimeEngine.localToTimestamp("2024-01-01 00:00:00", TimestampUnit.Second, "UTC")
         assertEquals(shanghai, utc)
     }
+    @Test fun `millisecond precision negative epoch and overflow stay exact`() {
+        val local=TimeEngine.timestampToLocal("-1",TimestampUnit.Millisecond,"UTC").localTime
+        assertEquals("1969-12-31 23:59:59.999",local)
+        assertEquals("-1",TimeEngine.localToTimestamp(local,TimestampUnit.Millisecond,"UTC"))
+        assertEquals("123",TimeEngine.localToTimestamp("1970-01-01 00:00:00.123",TimestampUnit.Millisecond,"UTC"))
+        assertEquals("precision",assertFailsWith<TimeException>{TimeEngine.localToTimestamp(local,TimestampUnit.Second,"UTC")}.code)
+        assertFailsWith<TimeException>{TimeEngine.timestampToLocal(Long.MAX_VALUE.toString(),TimestampUnit.Second,"UTC")}
+        assertEquals(Long.MAX_VALUE.toString(),TimeEngine.localToTimestamp(TimeEngine.timestampToLocal(Long.MAX_VALUE.toString(),TimestampUnit.Millisecond,"UTC").localTime,TimestampUnit.Millisecond,"UTC"))
+    }
 }

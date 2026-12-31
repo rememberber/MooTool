@@ -11,6 +11,7 @@ import com.rememberber.mootool.next.compose.ui.workbench.DetachedFocusRequest
 import com.rememberber.mootool.next.compose.storage.AppDatabase
 import com.rememberber.mootool.next.compose.storage.HistoryRepository
 import com.rememberber.mootool.next.compose.storage.LegacyMigrationRowRepository
+import com.rememberber.mootool.next.compose.storage.ProductMarker
 import com.rememberber.mootool.next.compose.storage.DataPathConfig
 import com.rememberber.mootool.next.compose.storage.JsonVault
 import com.rememberber.mootool.next.compose.storage.NoteVault
@@ -71,7 +72,9 @@ class AppContainer(
     val database: AppDatabase,
     val history: HistoryRepository,
     val migrationRows: LegacyMigrationRowRepository,
-    val sessions: SessionStore
+    val sessions: SessionStore,
+    private val profileLease: com.rememberber.mootool.next.compose.storage.ProfileLease? = null,
+    private val explicitProfileRoot: String? = null
 ) {
     val regexFavorites: RegexFavoriteStore get() = RegexFavoriteStore(dataDirectories())
     val cronFavorites: CronFavoriteStore get() = CronFavoriteStore(dataDirectories())
@@ -83,7 +86,7 @@ class AppContainer(
     val displayWake = DisplayWakeLock()
     val regexWorker = RegexWorkerClient()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val updates = UpdateCoordinator(directories.cacheRoot, scope)
+    val updates = UpdateCoordinator(directories.cacheRoot, directories.configRoot.resolve("update-state"), scope)
     val translator = Translator(AppLanguage.fromCode(settingsRepository.current.general.language))
     val sessionManager = SessionManager(sessions)
     private val _settings = MutableStateFlow(settingsRepository.current)
@@ -160,14 +163,16 @@ class AppContainer(
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         val previous = _settings.value
-        val next = settingsRepository.update(transform)
+        val proposed = transform(previous)
+        val dataChanged = previous.data.directory != proposed.data.directory
+        val previousDirs = DataPathConfig.withEffectiveDataRoot(directories, previous.data.directory)
+        if (dataChanged) database.rebindDataDirectories(DataPathConfig.withEffectiveDataRoot(directories, proposed.data.directory))
+        val next = try { settingsRepository.update { proposed } } catch (error: Throwable) {
+            if (dataChanged) runCatching { database.rebindDataDirectories(previousDirs) }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
+        }
         translator.setLanguage(AppLanguage.fromCode(next.general.language))
         _settings.value = next
-        if (previous.data.directory != next.data.directory) {
-            val nextDirs = dataDirectories()
-            DataPathConfig.ensureDataRootExists(nextDirs)
-            database.rebindDataDirectories(nextDirs)
-        }
         if (previous.data.directory != next.data.directory ||
             previous.vault.quickNotePath != next.vault.quickNotePath ||
             previous.vault.jsonPath != next.vault.jsonPath
@@ -377,12 +382,19 @@ class AppContainer(
         }
     }
 
-    fun exportBackup(zipPath: Path): BackupExportResult {
+    suspend fun exportBackup(zipPath: Path): BackupExportResult {
         persistWorkspace()
-        return BackupEngine.export(dataDirectories(), zipPath, database)
+        val source = dataDirectories()
+        val notes = noteVault().root()
+        val json = jsonVault.root()
+        return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+            BackupEngine.export(source, zipPath, database, notes, json)
+        }
     }
 
-    fun previewBackup(zipPath: Path) = BackupEngine.preview(zipPath)
+    suspend fun previewBackup(zipPath: Path) = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+        BackupEngine.preview(zipPath)
+    }
 
     fun backupInfo(): BackupInfo =
         BackupInfoResolver.resolve(dataDirectories(), noteVault().root(), jsonVault.root())
@@ -415,20 +427,12 @@ class AppContainer(
         notifyQuickNoteVaultTreeChanged()
     }
 
-    fun restoreBackup(zipPath: Path): BackupRestoreResult {
-        persistWorkspace()
-        val result = BackupEngine.restore(zipPath, dataDirectories(), database)
-        val loaded = settingsRepository.load()
-        translator.setLanguage(AppLanguage.fromCode(loaded.general.language))
-        _settings.value = loaded
-        val nextDirs = dataDirectories()
-        DataPathConfig.ensureDataRootExists(nextDirs)
-        database.rebindDataDirectories(nextDirs)
-        runCatching {
-            aiIntegration.setDataAccess(AiDataAccessRequest(notes = false, json = false))
+    suspend fun restoreBackup(zipPath: Path, expected: com.rememberber.mootool.next.compose.storage.BackupManifest, destination: Path): BackupRestoreResult {
+        val source = dataDirectories()
+        val vaults = listOf(noteVault().root(), jsonVault.root())
+        return kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) {
+            BackupEngine.restore(zipPath, expected, source, destination, vaults)
         }
-        reloadToolSessionsFromStore()
-        return result
     }
 
     fun mergeElectronCodeRunFromStore(store: Path): Boolean {
@@ -481,6 +485,44 @@ class AppContainer(
         _hostProfileMenuRevision.value++
     }
 
+    /** Reopen only a directly recovered, canonical copy in a separate native application process. */
+    fun openRecoveredProfile(path: Path) {
+        val current = dataDirectories()
+        val root = path.toAbsolutePath().normalize()
+        require(root == root.toRealPath() && root.fileName.toString().startsWith("MooTool-Compose-recovered-")) { "Invalid recovery folder" }
+        require(listOf(current.configRoot, current.dataRoot, noteVault().root(), jsonVault.root()).none {
+            val active = it.toRealPath(); root.startsWith(active) || active.startsWith(root)
+        }) { "Recovery folder overlaps active data" }
+        val recovered = AppPaths.resolve(root.toString())
+        Files.walk(root).use { paths -> paths.forEach { entry ->
+            require(!Files.isSymbolicLink(entry) && (Files.isDirectory(entry, java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.isRegularFile(entry, java.nio.file.LinkOption.NOFOLLOW_LINKS))) { "Invalid recovery contents" }
+        } }
+        require(Files.isRegularFile(recovered.productMarker, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            !Files.exists(recovered.bootstrapFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "Recovery identity is invalid" }
+        ProductMarker.validate(recovered)
+        require(Files.getOwner(root) == Files.getOwner(recovered.productMarker)) { "Recovery ownership is inconsistent" }
+        BackupEngine.validateRecoveredSettings(recovered)
+        com.rememberber.mootool.next.compose.update.ComposeRestartUpdate.openRecovered(root)
+    }
+
+    fun restartProfile(): com.rememberber.mootool.next.compose.update.ComposeRestartUpdate.Profile {
+        val current = dataDirectories()
+        val config = directories.configRoot.toRealPath()
+        val state = config.resolve("update-state")
+        Files.createDirectories(state)
+        check(Files.isDirectory(state, java.nio.file.LinkOption.NOFOLLOW_LINKS) && state == state.toRealPath())
+        return com.rememberber.mootool.next.compose.update.ComposeRestartUpdate.Profile(
+            explicitProfileRoot?.takeIf { it.isNotBlank() }?.let { config.toString() }.orEmpty(),
+            config, current.dataRoot.toRealPath(), directories.cacheRoot.toRealPath(), directories.logRoot.toRealPath(),
+            noteVault().root().toRealPath(), jsonVault.root().toRealPath()
+        )
+    }
+
+    fun stopBackgroundTasks() {
+        gitJob?.cancel(); gitJob = null
+        updateAutoCheckScheduler.stop()
+    }
+
     fun startBackgroundTasks() {
         configureAutomaticUpdateChecks()
         if (gitJob != null) return
@@ -506,26 +548,29 @@ class AppContainer(
         sessionManager.cancelHttp()
         sessionManager.cancelTranslation()
         sessionManager.cancelCodeRun()
-        persistWorkspace()
-        database.close()
+        try { persistWorkspace() } finally {
+            try { database.close() } finally { profileLease?.close() }
+        }
     }
 
     companion object {
-        fun create(dataDir: String? = System.getenv(ProductIdentity.DATA_DIR_ENV)): AppContainer {
+        fun create(dataDir: String? = System.getenv(ProductIdentity.DATA_DIR_ENV), startBackground: Boolean = true): AppContainer {
             val directories = AppPaths.resolve(dataDir)
-            directories.ensureCreated()
-            val settings = SettingsRepository(directories).also { it.load() }
-            val dataDirs = DataPathConfig.withEffectiveDataRoot(directories, settings.current.data.directory)
-            DataPathConfig.ensureDataRootExists(dataDirs)
-            val database = AppDatabase(dataDirs)
-            return AppContainer(
-                directories = directories,
-                settingsRepository = settings,
-                database = database,
-                history = HistoryRepository(database),
-                migrationRows = LegacyMigrationRowRepository(database),
-                sessions = SessionStore(database)
-            ).also { it.startBackgroundTasks() }
+            ProductMarker.validate(directories)
+            val profile = com.rememberber.mootool.next.compose.storage.ProfileLease.acquire(directories.lockFile)
+            try {
+                directories.ensureCreated()
+                val settings = SettingsRepository(directories).also { it.load() }
+                val dataDirs = DataPathConfig.withEffectiveDataRoot(directories, settings.current.data.directory)
+                val database = AppDatabase(dataDirs)
+                try {
+                    return AppContainer(
+                        directories = directories, settingsRepository = settings, database = database,
+                        history = HistoryRepository(database), migrationRows = LegacyMigrationRowRepository(database),
+                        sessions = SessionStore(database), profileLease = profile, explicitProfileRoot = dataDir
+                    ).also { if (startBackground) it.startBackgroundTasks() }
+                } catch (error: Throwable) { database.close(); throw error }
+            } catch (error: Throwable) { profile.close(); throw error }
         }
     }
 }

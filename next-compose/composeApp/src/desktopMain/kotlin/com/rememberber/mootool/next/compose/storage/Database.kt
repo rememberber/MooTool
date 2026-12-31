@@ -2,37 +2,69 @@ package com.rememberber.mootool.next.compose.storage
 
 import com.rememberber.mootool.next.compose.app.AppDirectories
 import com.rememberber.mootool.next.compose.model.HistoryRecord
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.time.Instant
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import kotlin.io.path.createDirectories
 import kotlin.io.path.pathString
 
 class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
     private val lock = ReentrantLock()
     @Volatile
     private var dataDirectories: AppDirectories = bootstrap
+    private var lease = ProfileLease.acquire(dataDirectories.dataRoot.resolve(ProfileLease.DATA_LOCK))
     @Volatile
-    var connection: Connection = openConnection()
+    var connection: Connection = try { openConnection() } catch (error: Throwable) { lease.close(); throw error }
         private set
 
     init {
-        migrate()
+        try { migrate() } catch (error: Throwable) {
+            try { connection.close() } finally { lease.close() }
+            throw error
+        }
     }
 
-    fun rebindDataDirectories(next: AppDirectories) {
-        if (next.databaseFile == dataDirectories.databaseFile) {
+    fun rebindDataDirectories(next: AppDirectories) = lock.withLock {
+        if (next.databaseFile.toAbsolutePath().normalize() == dataDirectories.databaseFile.toAbsolutePath().normalize()) {
             dataDirectories = next
-            return
+            return@withLock
         }
-        lock.withLock {
+        ProductMarker.validate(next)
+        val nextLease = ProfileLease.acquire(next.dataRoot.resolve(ProfileLease.DATA_LOCK))
+        val original = dataDirectories
+        val originalConnection = connection
+        val originalLease = lease
+        var candidate: Connection? = null
+        try {
             dataDirectories = next
-            runCatching { if (!connection.isClosed) connection.close() }
-            connection = openConnection()
+            candidate = openConnection()
+            connection = candidate
             migrate()
+        } catch (error: Throwable) {
+            dataDirectories = original
+            connection = originalConnection
+            runCatching { candidate?.close() }
+            nextLease.close()
+            throw error
         }
+        lease = nextLease
+        try { originalConnection.close() } finally { originalLease.close() }
+    }
+
+    /** SQLite's own consistent online snapshot; never copy a live WAL/main file pair. */
+    fun backupSnapshot(directories: AppDirectories, destination: Path) = lock.withLock {
+        require(dataDirectories.databaseFile.toAbsolutePath().normalize() == directories.databaseFile.toAbsolutePath().normalize())
+        require(destination.isAbsolute && !Files.exists(destination, NOFOLLOW_LINKS))
+        check(connection.autoCommit) { "Database has an active transaction" }
+        connection.prepareStatement("VACUUM INTO ?").use { statement ->
+            statement.setString(1, destination.toString())
+            statement.execute()
+        }
+        check(Files.isRegularFile(destination, NOFOLLOW_LINKS))
     }
 
     fun checkpoint() {
@@ -45,14 +77,21 @@ class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
 
     fun reopen() {
         lock.withLock {
-            runCatching { if (!connection.isClosed) connection.close() }
-            connection = openConnection()
-            migrate()
+            if (!lease.isOpen) lease = ProfileLease.acquire(dataDirectories.dataRoot.resolve(ProfileLease.DATA_LOCK))
+            try {
+                if (!connection.isClosed) connection.close()
+                connection = openConnection()
+                migrate()
+            } catch (error: Throwable) {
+                runCatching { connection.close() }
+                lease.close()
+                throw error
+            }
         }
     }
 
     private fun openConnection(): Connection {
-        dataDirectories.dataRoot.createDirectories()
+        DataPathConfig.ensureDataRootExists(dataDirectories)
         Class.forName("org.sqlite.JDBC")
         val next = DriverManager.getConnection("jdbc:sqlite:${dataDirectories.databaseFile.pathString}")
         next.createStatement().use { statement ->
@@ -147,8 +186,8 @@ class AppDatabase(bootstrap: AppDirectories) : AutoCloseable {
         }
     }
 
-    override fun close() {
-        connection.close()
+    override fun close() = lock.withLock {
+        try { if (!connection.isClosed) connection.close() } finally { if (lease.isOpen) lease.close() }
     }
 }
 

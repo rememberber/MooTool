@@ -8,7 +8,7 @@ import java.nio.file.Path
 
 internal fun quickNoteDirty(session: QuickNoteSession): Boolean {
     if (session.currentFile.isBlank()) return false
-    return session.editor.text != session.savedText || session.metadata != session.savedMetadata
+    return session.isVaultEditorDirty()
 }
 
 /** Electron `exportNote` writes plain note body (not vault frontmatter) to a user path. */

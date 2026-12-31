@@ -9,6 +9,7 @@ data class CodeRunHistoryMeta(
     val arguments: String = "",
     val workingDirectory: String = "",
     val runtime: String = "",
+    val metadataOnly: Boolean = false,
 )
 
 object CodeRunHistoryMetadata {
@@ -23,6 +24,8 @@ object CodeRunHistoryMetadata {
                 runtime = runtimeWire(runtime),
             ),
         )
+
+    fun encodeMetadata(runtime:CodeRuntime):String = json.encodeToString(CodeRunHistoryMeta.serializer(),CodeRunHistoryMeta(runtime=runtimeWire(runtime),metadataOnly=true))
 
     fun decode(options: String): CodeRunHistoryMeta? {
         val trimmed = options.trim()

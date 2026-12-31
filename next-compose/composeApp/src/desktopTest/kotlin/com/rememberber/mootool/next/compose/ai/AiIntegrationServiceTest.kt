@@ -240,7 +240,7 @@ class AiIntegrationServiceTest {
         val clientHome = Files.createTempDirectory("mootool-ai-repair-mcp-home-")
         try {
             val service = aiService(productRoot, clientHome)
-            val javaCommand = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+            val javaCommand = Path.of(System.getProperty("java.home"), "bin", if (System.getProperty("os.name").startsWith("Windows", true)) "java.exe" else "java").toString()
             val launchOld = McpLaunch(javaCommand, listOf("--mcp", "access-old"))
             val launchNew = McpLaunch(javaCommand, listOf("--mcp", "access-new"))
             service.testLaunch = launchOld

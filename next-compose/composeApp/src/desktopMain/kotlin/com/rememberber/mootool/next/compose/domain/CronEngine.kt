@@ -30,7 +30,10 @@ class CronException(val code: String, message: String) : RuntimeException(messag
 
 object CronEngine {
     const val DEFAULT_COUNT = 10
-    const val SEARCH_LIMIT = 100_000
+    const val SEARCH_LIMIT = 1_000
+    private const val MAX_EXPRESSION_CHARS = 512
+    private const val MAX_RUN_COUNT = 100
+    private val supportedYears = 1970..2199
 
     val defaultFields = CronFields()
 
@@ -48,10 +51,13 @@ object CronEngine {
     fun build(fields: CronFields): String {
         val required = listOf(fields.second, fields.minute, fields.hour, fields.day, fields.month, fields.week)
         if (required.any { it.isBlank() }) throw CronException("incomplete", "All Cron fields are required")
-        return (required + fields.year.trim().let { if (it.isEmpty()) emptyList() else listOf(it) }).joinToString(" ")
+        val expression = (required + fields.year.trim().let { if (it.isEmpty()) emptyList() else listOf(it) }).joinToString(" ")
+        if (expression.length > MAX_EXPRESSION_CHARS) throw CronException("invalid", "Cron expression exceeds $MAX_EXPRESSION_CHARS characters")
+        return expression
     }
 
     fun split(expression: String): CronFields {
+        if (expression.length > MAX_EXPRESSION_CHARS) throw CronException("invalid", "Cron expression exceeds $MAX_EXPRESSION_CHARS characters")
         val parts = expression.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (parts.size != 6 && parts.size != 7) {
             throw CronException("invalid", "Cron requires 6 or 7 fields")
@@ -73,10 +79,12 @@ object CronEngine {
         count: Int = DEFAULT_COUNT,
         from: Instant = Instant.now()
     ): List<String> {
+        if (count !in 1..MAX_RUN_COUNT) throw CronException("invalid", "Run count must be between 1 and $MAX_RUN_COUNT")
         val fields = split(expression)
+        val years = parseYears(fields.year)
         val quartz = listOf(fields.second, fields.minute, fields.hour, fields.day, fields.month, fields.week).joinToString(" ")
         val cron = try {
-            parser.parse(quartz)
+            synchronized(parser) { parser.parse(quartz).validate() }
         } catch (error: RuntimeException) {
             throw CronException("invalid", error.message ?: "invalid")
         }
@@ -90,12 +98,15 @@ object CronEngine {
         var cursor = ZonedDateTime.ofInstant(from, zone)
         var guard = 0
         while (runs.size < count && guard < SEARCH_LIMIT) {
-            guard += 1
-            val next = execution.nextExecution(cursor).orElse(null) ?: break
-            cursor = next
-            if (matchesYear(next.year, fields.year)) {
-                runs += formatRunLine(next)
+            guard++
+            if (years != null && cursor.plusSeconds(1).year !in years) {
+                val nextYear = years.firstOrNull { it >= cursor.plusSeconds(1).year } ?: break
+                cursor = java.time.LocalDate.of(nextYear, 1, 1).atStartOfDay(zone).minusSeconds(1)
             }
+            val next = execution.nextExecution(cursor).orElse(null) ?: break
+            if (!next.toInstant().isAfter(cursor.toInstant())) throw CronException("invalid", "Cron evaluator did not advance")
+            cursor = next
+            if (years == null || next.year in years) runs += formatRunLine(next)
         }
         if (runs.size < count) throw CronException("no-runs", "No matching run time in the supported year range")
         return runs
@@ -103,9 +114,10 @@ object CronEngine {
 
     fun describe(expression: String, language: String): String {
         val fields = split(expression)
+        parseYears(fields.year)
         val quartz = listOf(fields.second, fields.minute, fields.hour, fields.day, fields.month, fields.week).joinToString(" ")
         val cron = try {
-            parser.parse(quartz)
+            synchronized(parser) { parser.parse(quartz).validate() }
         } catch (error: RuntimeException) {
             throw CronException("invalid", error.message ?: "invalid")
         }
@@ -115,29 +127,42 @@ object CronEngine {
             else -> Locale.US
         }
         return try {
-            CronDescriptor.instance(locale).describe(cron)
+            CronDescriptor.instance(locale).describe(cron) + if (fields.year.isBlank() || fields.year == "*") "" else " (${fields.year})"
         } catch (error: RuntimeException) {
             throw CronException("invalid", error.message ?: "invalid")
         }
     }
 
-    internal fun matchesYear(year: Int, expression: String): Boolean {
-        if (expression.isBlank() || expression == "*") return true
-        return expression.split(',').any { part ->
-            val step = Regex("""^(\*|\d{4}-\d{4})/(\d+)$""").matchEntire(part)
-            if (step != null) {
-                val (start, end) = if (step.groupValues[1] == "*") 1970 to 2199 else {
-                    val bounds = step.groupValues[1].split('-').map { it.toInt() }
-                    bounds[0] to bounds[1]
+    private fun parseYears(expression: String): Set<Int>? {
+        if (expression.isBlank()) return null
+        val years = sortedSetOf<Int>()
+        fun invalid(): Nothing = throw CronException("invalid", "Invalid year selector: use 1970-2199, ranges, lists or a positive step")
+        for (part in expression.split(',')) {
+            val pieces = part.split('/')
+            if (pieces.size !in 1..2) invalid()
+            val step = if (pieces.size == 2) pieces[1].toIntOrNull()?.takeIf { it > 0 && it <= 230 } ?: invalid() else 1
+            val selector = pieces[0]
+            val bounds = when {
+                selector == "*" -> supportedYears
+                '-' in selector -> {
+                    val endpoints = selector.split('-')
+                    if (endpoints.size != 2) invalid()
+                    val start = endpoints[0].toIntOrNull() ?: invalid()
+                    val end = endpoints[1].toIntOrNull() ?: invalid()
+                    if (start !in supportedYears || end !in supportedYears || end < start) invalid()
+                    start..end
                 }
-                year in start..end && (year - start) % step.groupValues[2].toInt() == 0
-            } else {
-                val range = Regex("""^(\d{4})-(\d{4})$""").matchEntire(part)
-                if (range != null) year in range.groupValues[1].toInt()..range.groupValues[2].toInt()
-                else part.toIntOrNull() == year
+                else -> {
+                    val year = selector.toIntOrNull() ?: invalid()
+                    if (year !in supportedYears) invalid()
+                    year..(if (pieces.size == 2) supportedYears.last else year)
+                }
             }
+            years.addAll(bounds.step(step))
         }
+        return years
     }
+    internal fun matchesYear(year: Int, expression: String): Boolean = parseYears(expression)?.contains(year) ?: true
 
     internal fun formatRunLine(time: ZonedDateTime): String {
         val offset = time.format(offsetStamp)

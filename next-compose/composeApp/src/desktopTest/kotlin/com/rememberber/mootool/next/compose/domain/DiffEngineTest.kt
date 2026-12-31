@@ -79,4 +79,24 @@ class DiffEngineTest {
         assertTrue(result.unified.contains("-old"))
         assertTrue(result.unified.contains("+😀"))
     }
+    @Test fun `unicode changes never highlight half a surrogate pair`() {
+        val result=DiffEngine.compare("x🚀y","x🚁y",false)
+        val segment=result.segments.single()
+        assertEquals(1,segment.leftStart);assertEquals(3,segment.leftEnd)
+        assertEquals(1,segment.rightStart);assertEquals(3,segment.rightEnd)
+    }
+    @Test fun `large unrelated inputs yield complete bounded coarse replacement`() {
+        val left=(0 until 20_000).joinToString("\n"){"left-$it"}
+        val right=(0 until 20_000).joinToString("\n"){"right-$it"}
+        val result=DiffEngine.compare(left,right,false)
+        assertTrue(result.limitedDetail)
+        assertEquals(20_000,result.changed)
+        assertTrue(result.unified.contains("-left-19999"));assertTrue(result.unified.contains("+right-19999"))
+        assertTrue(DiffEngine.compare("same\n".repeat(20_000),"same\n".repeat(20_000),false).segments.isEmpty())
+    }
+    @Test fun `patch content beginning with dashes is not a header`() {
+        val result=DiffEngine.compare("--old","++new",false)
+        assertTrue(result.unifiedView.lineSpans.any { it.type==UnifiedSpanType.DeleteLine })
+        assertTrue(result.unifiedView.lineSpans.any { it.type==UnifiedSpanType.AddLine })
+    }
 }

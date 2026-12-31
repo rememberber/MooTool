@@ -108,7 +108,7 @@ class ProductEvidencePrepScriptTest {
         val script = composeRoot.resolve("scripts/prepare-p7-package-smoke.sh")
         assertTrue(script.isRegularFile(), "missing script $script")
         val process =
-            ProcessBuilder("bash", "-n", script.toString())
+            ProcessBuilder(System.getenv("MOOTOOL_TEST_BASH") ?: "bash", "-n", script.toString())
                 .redirectErrorStream(true)
                 .start()
         val output = process.inputStream.bufferedReader().readText()
@@ -136,7 +136,7 @@ class ProductEvidencePrepScriptTest {
         val script = composeRoot.resolve("scripts/$scriptName")
         assertTrue(script.isRegularFile(), "missing script $script")
         val process =
-            ProcessBuilder("bash", script.toString())
+            ProcessBuilder(System.getenv("MOOTOOL_TEST_BASH") ?: "bash", script.toString())
                 .directory(composeRoot.toFile())
                 .redirectErrorStream(true)
                 .apply { environment()["MOOTOOL_COMPOSE_DATA_DIR"] = dataRoot.toString() }

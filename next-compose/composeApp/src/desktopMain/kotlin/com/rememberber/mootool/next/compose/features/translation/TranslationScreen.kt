@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -35,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.rememberber.mootool.next.compose.app.AppContainer
 import com.rememberber.mootool.next.compose.domain.toHttpProxyConfig
 import com.rememberber.mootool.next.compose.domain.TranslationAutoPresentation
+import com.rememberber.mootool.next.compose.domain.OfficialTranslation
 import com.rememberber.mootool.next.compose.domain.TranslationEngine
 import com.rememberber.mootool.next.compose.domain.TranslationHistoryRestore
 import com.rememberber.mootool.next.compose.domain.TranslationResponsePresentation
@@ -94,6 +98,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
+private data class PendingTranslation(val text:String,val source:String,val target:String,val provider:TranslationProvider,val word:TranslationWord?=null)
+
 @Composable
 fun TranslationScreen(container: AppContainer, detached: Boolean) {
     val session = remember { container.sessionManager.translationSession() }
@@ -108,6 +114,7 @@ fun TranslationScreen(container: AppContainer, detached: Boolean) {
     val sourceLang = settings.tools.translationSourceLang
     val targetLang = settings.tools.translationTargetLang
     val provider = TranslationEngine.parseProvider(settings.tools.translationProvider)
+    var pending by remember { mutableStateOf<PendingTranslation?>(null) }
 
     fun persist() {
         container.sessionManager.bump()
@@ -126,102 +133,64 @@ fun TranslationScreen(container: AppContainer, detached: Boolean) {
         val active = session.requestId
         session.requestId = ""
         session.translating = false
-        if (active.isNotBlank()) TranslationEngine.cancel(active)
+        session.requestCancellation.set(true)
+        if (active.isNotBlank()) { TranslationEngine.cancel(active); OfficialTranslation.cancel(active) }
     }
 
-    fun send(text: String, expectedSeq: Int) {
-        if (expectedSeq != session.sequence) return
-        if (text.isEmpty()) {
-            session.target = ""
-            session.providerUsed = ""
-            session.fallbackUsed = false
-            session.translating = false
-            persist()
-            return
-        }
+    fun send(request:PendingTranslation,credential:OfficialTranslation.Credential) {
+        val expectedSeq=++session.sequence
+        cancelActive()
         val requestId = "translation-${UUID.randomUUID()}"
+        val cancellation=java.util.concurrent.atomic.AtomicBoolean(false)
+        session.requestCancellation=cancellation
         session.requestId = requestId
         session.translating = true
         session.error = ""
         persist()
         val proxy = settings.network.toHttpProxyConfig()
-        val input = TranslationWiringPresentation.buildInput(
-            requestId = requestId,
-            text = text,
-            sourceLangWire = sourceLang,
-            targetLangWire = targetLang,
-            providerWire = settings.tools.translationProvider,
-            timeoutWire = settings.network.translationTimeoutMs,
-        )
+        val input = TranslationWiringPresentation.buildInput(requestId, request.text, request.source, request.target,
+            request.provider.name.lowercase(),settings.network.translationTimeoutMs)
         scope.launch(Dispatchers.IO) {
-            val result = TranslationWiringPresentation.runTranslate(input, proxy)
+            val result = OfficialTranslation.translate(input,credential,proxy,cancellation::get)
             withContext(Dispatchers.Main) {
-                if (
-                    !TranslationResponsePresentation.shouldApplyResult(
-                        expectedSeq,
-                        session.sequence,
-                        session.requestId,
-                        result.requestId,
-                    )
-                ) {
-                    return@withContext
-                }
-                session.translating = false
-                session.requestId = ""
-                if (result.ok) {
-                    session.target = result.text
-                    session.providerUsed = result.provider
-                    session.fallbackUsed = result.fallbackUsed
-                    session.notice = buildNotice(container, result.provider, result.fallbackUsed)
-                    session.error = ""
-                    container.translations.saveHistory(text, result.text, sourceLang, targetLang, result.provider)
-                } else if (TranslationResponsePresentation.shouldShowError(result.errorCode)) {
-                    val message = messageFor(container, result.errorCode, result.statusText)
-                    notifyTranslationFailure(container, session, message, errorCode = result.errorCode)
+                if(!TranslationResponsePresentation.shouldApplyResult(expectedSeq,session.sequence,session.requestId,result.requestId))return@withContext
+                session.translating=false;session.requestId=""
+                if(result.ok){
+                    if(request.word!=null){
+                        val word=request.word
+                        val saved=container.translations.saveWord(word.id,word.sourceText,result.text,word.sourceLang,word.targetLang,word.remark)
+                        session.selectedWordId=saved.id;session.wordTarget=saved.targetText;reloadWords()
+                    }else{
+                        session.target=result.text;session.providerUsed=result.provider;session.fallbackUsed=false
+                    }
+                    session.notice=buildNotice(container,result.provider,false);session.error=""
+                }else if(TranslationResponsePresentation.shouldShowError(result.errorCode)){
+                    notifyTranslationFailure(container,session,messageFor(container,result.errorCode,result.statusText),errorCode=result.errorCode)
                 }
                 persist()
             }
         }
     }
-
     fun translateNow(text: String = session.source) {
-        session.sequence += 1
-        cancelActive()
-        send(text, session.sequence)
+        if(text.isNotBlank()) pending=PendingTranslation(text,sourceLang,targetLang,provider)
     }
 
     fun prepareForRetranslation() {
         session.restoredSource = null
         session.sequence += 1
         cancelActive()
+        session.target="";session.providerUsed="";session.fallbackUsed=false
         persist()
     }
 
     OnToolLeaveUnlessDetached(container, ToolId.Translation) {
         session.sequence += 1
+        pending=null
         cancelActive()
     }
 
-    LaunchedEffect(session.source, session.autoEnabled, sourceLang, targetLang, provider) {
-        val seq = ++session.sequence
-        val previous = session.requestId
-        if (previous.isNotBlank()) TranslationEngine.cancel(previous)
-        session.requestId = ""
-        if (session.source.isEmpty()) {
-            session.target = ""
-            session.providerUsed = ""
-            session.fallbackUsed = false
-            session.translating = false
-            persist()
-            return@LaunchedEffect
-        }
-        if (TranslationAutoPresentation.skipAutoTranslate(session.restoredSource, session.source, session.autoEnabled)) {
-            return@LaunchedEffect
-        }
-        delay(TranslationAutoPresentation.AUTO_DEBOUNCE_MS)
-        if (!TranslationResponsePresentation.shouldProceedAutoDebounce(seq, session.sequence)) return@LaunchedEffect
-        send(session.source, seq)
-    }
+    // Translation never starts from typing, restored history, or a settings change.
+    LaunchedEffect(Unit) { session.autoEnabled = false; persist() }
 
     LaunchedEffect(session.wordQuery, session.tab, revision) {
         if (session.tab == TranslationTab.Words) reloadWords()
@@ -357,6 +326,12 @@ fun TranslationScreen(container: AppContainer, detached: Boolean) {
                     }
                     persist()
                 },
+                onSaveHistory = {
+                    if(session.source.isNotBlank()&&session.target.isNotBlank()&&session.providerUsed.isNotBlank()){
+                        container.translations.saveHistory(session.source,session.target,sourceLang,targetLang,session.providerUsed)
+                        session.notice=container.t("translation.savedHistoryLocal");persist()
+                    }
+                },
                 onClear = {
                     prepareForRetranslation()
                     session.source = ""
@@ -387,39 +362,7 @@ fun TranslationScreen(container: AppContainer, detached: Boolean) {
                     persist()
                 },
                 onRetranslate = { word ->
-                    val requestId = "word-${UUID.randomUUID()}"
-                    val proxy = settings.network.toHttpProxyConfig()
-                    scope.launch(Dispatchers.IO) {
-                        val result = TranslationWiringPresentation.runTranslate(
-                            TranslationWiringPresentation.buildInput(
-                                requestId = requestId,
-                                text = word.sourceText,
-                                sourceLangWire = word.sourceLang,
-                                targetLangWire = word.targetLang,
-                                providerWire = settings.tools.translationProvider,
-                                timeoutWire = settings.network.translationTimeoutMs,
-                            ),
-                            proxy,
-                        )
-                        withContext(Dispatchers.Main) {
-                            if (!result.ok) {
-                                if (TranslationResponsePresentation.shouldShowError(result.errorCode)) {
-                                    val message = messageFor(container, result.errorCode, result.statusText)
-                                    notifyTranslationFailure(container, session, message, errorCode = result.errorCode)
-                                    persist()
-                                }
-                                return@withContext
-                            }
-                            val saved = container.translations.saveWord(
-                                word.id, word.sourceText, result.text, word.sourceLang, word.targetLang, word.remark
-                            )
-                            container.translations.saveHistory(word.sourceText, result.text, word.sourceLang, word.targetLang, result.provider)
-                            session.selectedWordId = saved.id
-                            session.wordTarget = saved.targetText
-                            reloadWords()
-                            persist()
-                        }
-                    }
+                    pending=PendingTranslation(word.sourceText,word.sourceLang,word.targetLang,provider,word)
                 }
             )
             TranslationTab.History -> HistoryPane(
@@ -444,11 +387,31 @@ fun TranslationScreen(container: AppContainer, detached: Boolean) {
         }
         }
     }
+    pending?.let { request ->
+        MooOverlay(onDismiss={pending=null}) {
+            var key by remember(request){mutableStateOf("")}
+            var region by remember(request){mutableStateOf("")}
+            Column(Modifier.width(400.dp).mooDialogSurface().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                Text(if(request.provider==TranslationProvider.Google)"Google Cloud Translation" else "Microsoft Azure Translator",color=colors.textPrimary,fontSize=16.sp)
+                Text(container.t("translation.providerConsent"),color=colors.textSecondary)
+                Text("${request.source} → ${request.target} · ${request.text.length}",color=colors.textMuted)
+                MooTextField(key,{key=it.take(512)},placeholder=container.t("translation.apiKey"),visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+                if(request.provider==TranslationProvider.Bing)MooTextField(region,{region=it.take(64)},placeholder=container.t("translation.apiRegion"))
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    MooButton(container.t("translation.sendConfirmed"),modifier=Modifier.testTag("translation-confirm-send"),prominent=true,enabled=key.isNotBlank(),onClick={
+                        val credential=OfficialTranslation.Credential(key,region);pending=null;key="";region="";send(request,credential)
+                    })
+                    MooButton(container.t("common.cancel"),modifier=Modifier.testTag("translation-consent-cancel"),onClick={pending=null;key="";region=""})
+                }
+            }
+        }
+    }
     }
 }
 
 private const val TRANSLATION_EDITOR_PANE_KEY = "translation-editor"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TranslatePane(
     container: AppContainer,
@@ -464,6 +427,7 @@ private fun TranslatePane(
     onExchange: () -> Unit,
     onCopy: () -> Unit,
     onSaveWord: () -> Unit,
+    onSaveHistory: () -> Unit,
     onClear: () -> Unit,
     onManual: () -> Unit,
     onChanged: () -> Unit
@@ -472,10 +436,10 @@ private fun TranslatePane(
     val colors = MooTheme.colors
     var providerOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().mooTranslationLangBar().mooTranslationAutoRow(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(container.t("translation.sourceLanguage"), color = colors.textMuted, fontSize = 10.sp)
             MooButton(
@@ -492,10 +456,9 @@ private fun TranslatePane(
                 modifier = Modifier.widthIn(min = 130.dp),
                 p5Toolbar = true
             )
-            Spacer(Modifier.weight(1f))
             Box {
                 MooButton(
-                    if (provider == TranslationProvider.Bing) "Bing" else "Google",
+                    if (provider == TranslationProvider.Bing) "Microsoft Azure" else "Google Cloud",
                     onClick = { providerOpen = true },
                     modifier = Modifier.widthIn(min = 130.dp),
                     p5Toolbar = true
@@ -504,24 +467,17 @@ private fun TranslatePane(
                     MooMenuItem(onClick = {
                         providerOpen = false
                         onProvider(TranslationProvider.Google)
-                    }) { Text("Google") }
+                    }) { Text("Google Cloud") }
                     MooMenuItem(onClick = {
                         providerOpen = false
                         onProvider(TranslationProvider.Bing)
-                    }) { Text("Bing") }
+                    }) { Text("Microsoft Azure") }
                 }
             }
-            MooButton(
-                container.t("translation.auto"),
-                primary = session.autoEnabled,
-                onClick = {
-                    session.autoEnabled = !session.autoEnabled
-                    onChanged()
-                },
-                p5Toolbar = true
-            )
+            Text(container.t("translation.manualOnly"), color=colors.textMuted,fontSize=10.sp)
             MooButton(
                 container.t("translation.now"),
+                modifier = Modifier.testTag("translation-manual-send"),
                 prominent = true,
                 onClick = onManual,
                 enabled = TranslationWiringPresentation.translateActionEnabled(session.source, session.translating),
@@ -531,6 +487,7 @@ private fun TranslatePane(
                 overflow = overflow,
                 moreLabel = container.t("json.action.overflow"),
                 actions = listOf(
+                    OverflowAction(container.t("translation.saveHistoryLocal"), onClick=onSaveHistory),
                     OverflowAction(
                         container.t("translation.copy"),
                         enabled = TranslationWiringPresentation.copyResultActionEnabled(session.target),
@@ -546,8 +503,8 @@ private fun TranslatePane(
             )
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val minPane = 280f
             val paneHandle = 10f
+            val minPane = ((maxWidth.value-paneHandle)/2f).coerceIn(120f,280f)
             val maxSource = (maxWidth.value - paneHandle - minPane).coerceAtLeast(minPane)
             val defaultSource = (maxWidth.value * 0.5f).coerceIn(minPane, maxSource)
             val sourceWidth = settings.layout.pane(TRANSLATION_EDITOR_PANE_KEY, 0, defaultSource, minPane, maxSource)
@@ -555,7 +512,7 @@ private fun TranslatePane(
             MooTextField(
                 session.source,
                 onSource,
-                modifier = Modifier.width(sourceWidth.dp).widthIn(min = 280.dp).fillMaxHeight(),
+                modifier = Modifier.width(sourceWidth.dp).widthIn(min = minPane.dp).fillMaxHeight(),
                 placeholder = container.t("translation.sourcePlaceholder"),
                 singleLine = false,
                 borderless = true
@@ -567,7 +524,7 @@ private fun TranslatePane(
             Column(
                 Modifier
                     .weight(1f)
-                    .widthIn(min = 280.dp)
+                    .widthIn(min = minPane.dp)
                     .fillMaxHeight()
                     .mooTranslationResultPane()
                     .mooTranslationEditorSeam(),

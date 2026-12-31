@@ -20,9 +20,9 @@ object McpBootstrap {
                 .inputSchema(mapper, registration.inputSchemaJson)
                 .annotations(registration.annotations())
                 .build()
-            builder.tool(tool) { _, arguments ->
+            builder.toolCall(tool) { _, request ->
                 val name = registration.name
-                val map = arguments?.let { parseArguments(it) } ?: emptyMap()
+                val map = request.arguments()?.let { parseArguments(it) } ?: emptyMap()
                 val result = when {
                     VaultMcpTools.isVaultTool(name) -> VaultMcpTools.call(name, map, accessFile)
                     else -> MooToolMcpTools.call(name, map)

@@ -24,7 +24,8 @@ object HttpRequestPresentation {
         requestId: String,
         timeoutMs: Int,
         proxy: HttpProxyConfig = HttpProxyConfig(),
-    ): HttpResponseResult = HttpEngine.send(draft, requestId, timeoutMs, proxy)
+        cancelled: () -> Boolean = { false },
+    ): HttpResponseResult = HttpEngine.send(draft, requestId, timeoutMs, proxy, cancelled)
 
     fun shouldToastResponseError(errorCode: HttpErrorCode?): Boolean = errorCode != null
 

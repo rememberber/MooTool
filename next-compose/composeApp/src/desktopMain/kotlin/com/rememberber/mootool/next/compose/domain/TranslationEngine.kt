@@ -255,6 +255,12 @@ object TranslationEngine {
         if (input.text.isEmpty()) {
             return TranslationResult(requestId = input.requestId, ok = true, text = "")
         }
+        // The obsolete unauthenticated web protocol is retained only for existing loopback fixtures.
+        // All real provider traffic uses OfficialTranslation with explicit credentials.
+        val localOnly = listOf(endpointsOverride.googleTranslateUrl,endpointsOverride.bingPageUrl,endpointsOverride.bingTranslateUrl).all {
+            runCatching { java.net.URI(it).let { u -> u.host in setOf("127.0.0.1","localhost","::1") && u.scheme == "http" } }.getOrDefault(false)
+        }
+        if(!localOnly)return TranslationResult(input.requestId,false,"",errorCode=TranslationErrorCode.INVALID_REQUEST,statusText="Official provider credentials required")
         val timeoutMs = clampTimeout(input.timeoutMs)
         begin(input.requestId, timeoutMs)
         val previousEndpoints = endpoints

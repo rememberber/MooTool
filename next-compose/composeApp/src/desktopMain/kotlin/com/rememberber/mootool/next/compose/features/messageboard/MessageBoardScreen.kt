@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +85,7 @@ import com.rememberber.mootool.next.compose.sessions.dismissModalOverlays
 import com.rememberber.mootool.next.compose.ui.workbench.DismissModalOverlaysOnDispose
 import com.rememberber.mootool.next.compose.ui.workbench.onUserInput
 
-private const val WAKE_TOKEN = "message-board"
+
 
 @Composable
 fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
@@ -95,7 +96,11 @@ fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
             }
         }
     }
-    DismissModalOverlaysOnDispose(container, ToolId.MessageBoard) { session.dismissModalOverlays() }
+    val wakeToken = remember { "message-board-"+java.util.UUID.randomUUID() }
+    var ownsWake by remember { mutableStateOf(false) }
+    DismissModalOverlaysOnDispose(container, ToolId.MessageBoard) {
+        container.displayWake.release(wakeToken); ownsWake=false; session.displayAwake=false; session.dismissModalOverlays()
+    }
     val revision by container.sessionManager.revision.collectAsState()
     val colors = MooTheme.colors
 
@@ -105,16 +110,18 @@ fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
     }
 
     fun exitPresentation() {
-        if (!session.presenting) return
+        if (!session.presenting && !ownsWake) return
         session.presenting = false
-        container.displayWake.release(WAKE_TOKEN)
+        container.displayWake.release(wakeToken)
+        ownsWake=false
         session.displayAwake = false
         refresh()
     }
 
     fun enterPresentation() {
         session.presenting = true
-        session.displayAwake = container.displayWake.acquire(WAKE_TOKEN)
+        ownsWake=true
+        session.displayAwake = container.displayWake.acquire(wakeToken)
         val wakeFailed = MessageBoardWiringPresentation.wakeErrorIfNeeded(session.displayAwake)
         session.error = if (wakeFailed) {
             container.t("messageBoard.wakeUnavailable")
@@ -133,6 +140,7 @@ fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.workspace)) {
         val overflow = LayoutPolicy.overflowToolbar(maxWidth.value)
+        val compact = maxWidth < 680.dp
         Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.toolbar).mooToolbarBackground().padding(horizontal = 12.dp),
@@ -150,11 +158,16 @@ fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
                 }
             )
         }
-        Row(Modifier.weight(1f).fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!session.presenting) {
-                ControlPanel(container, session, Modifier.width(300.dp).fillMaxHeight(), ::refresh)
+        if(compact) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                StagePanel(container,session,Modifier.weight(1f).fillMaxWidth(),presenting=false,onPresent=::enterPresentation)
+                if(!session.presenting)ControlPanel(container,session,Modifier.fillMaxWidth().heightIn(max=230.dp),::refresh)
             }
-            StagePanel(container, session, Modifier.weight(1f).fillMaxHeight(), presenting = false, onPresent = ::enterPresentation)
+        } else {
+            Row(Modifier.weight(1f).fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!session.presenting) ControlPanel(container, session, Modifier.width(300.dp).fillMaxHeight(), ::refresh)
+                StagePanel(container, session, Modifier.weight(1f).fillMaxHeight(), presenting = false, onPresent = ::enterPresentation)
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.statusBar).mooStatusBarBackground().padding(horizontal = 12.dp),
@@ -177,7 +190,7 @@ fun MessageBoardScreen(container: AppContainer, detached: Boolean) {
             title = "${container.t("messageBoard.title")} · ${ProductIdentity.DISPLAY_NAME}",
             undecorated = true,
             alwaysOnTop = true,
-            state = rememberWindowState(placement = WindowPlacement.Maximized)
+            state = rememberWindowState(placement = WindowPlacement.Fullscreen)
         ) {
             Box(
                 Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -301,7 +314,7 @@ private fun ControlPanel(
 }
 
 @Composable
-private fun StagePanel(
+internal fun StagePanel(
     container: AppContainer,
     session: MessageBoardSession,
     modifier: Modifier,
@@ -312,7 +325,7 @@ private fun StagePanel(
     val palette = MessageBoardEngine.theme(session.theme)
     val visible = session.message.trim().ifEmpty { container.t("messageBoard.empty") }
     Column(
-        modifier.clip(RoundedCornerShape(if (presenting) 0.dp else 12.dp)).background(palette.background.toComposeColor()).padding(20.dp)
+        modifier.testTag("message-board-stage").clip(RoundedCornerShape(if (presenting) 0.dp else 12.dp)).background(palette.background.toComposeColor()).padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(container.t("messageBoard.badge"), color = palette.foreground.toComposeColor(), fontSize = 13.sp)
@@ -330,7 +343,7 @@ private fun StagePanel(
                     enabled = MessageBoardWiringPresentation.canEnterPresentation(session.message, session.displayAwake),
                 )
             } else {
-                MooButton(container.t("messageBoard.exitHint"), onClick = onExit, p5Toolbar = true)
+                MooButton(container.t("messageBoard.exitHint"), modifier=Modifier.testTag("message-board-exit"), onClick = onExit, p5Toolbar = true)
             }
         }
         FittedMessage(
@@ -360,19 +373,21 @@ private fun FittedMessage(
         val fontPx = MessageBoardWiringPresentation.runFitFontSize(maxW, maxH, sizePercent) { candidate ->
             val result = measurer.measure(
                 text = AnnotatedString(text),
-                style = TextStyle(fontSize = with(density) { candidate.toSp() }, color = color, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = with(density) { candidate.toSp() }, lineHeight = with(density) { (candidate * 1.15f).toInt().toSp() }, color = color, fontWeight = FontWeight.SemiBold),
                 constraints = Constraints(maxWidth = maxW.coerceAtLeast(1))
             )
             result.size.width <= maxW && result.size.height <= maxH
         }
+        val fitted = if (measurer.measure(AnnotatedString(text),style=TextStyle(fontSize=with(density){fontPx.toSp()},lineHeight=with(density){(fontPx*1.15f).toInt().toSp()},fontWeight=FontWeight.SemiBold),constraints=Constraints(maxWidth=maxW.coerceAtLeast(1))).size.height <= maxH) fontPx
+            else (fontPx downTo 6).firstOrNull { px -> measurer.measure(AnnotatedString(text),style=TextStyle(fontSize=with(density){px.toSp()},lineHeight=with(density){(px*1.15f).toInt().toSp()},fontWeight=FontWeight.SemiBold),constraints=Constraints(maxWidth=maxW.coerceAtLeast(1))).size.height<=maxH } ?: 6
         Text(
             text,
             color = color,
-            fontSize = with(density) { fontPx.toSp() },
+            fontSize = with(density) { fitted.toSp() },
             fontWeight = FontWeight.SemiBold,
             textAlign = if (alignment == BoardAlignment.Center) TextAlign.Center else TextAlign.Start,
             modifier = Modifier.fillMaxSize(),
-            lineHeight = with(density) { (fontPx * 1.15f).toInt().toSp() }
+            lineHeight = with(density) { (fitted * 1.15f).toInt().toSp() }
         )
     }
 }

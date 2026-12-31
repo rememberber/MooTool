@@ -1,0 +1,39 @@
+{
+  "sourceCommit": "3fca97fc710b9e351307678c3f2f68c38e2a77dc",
+  "workflowRun": 52792021465,
+  "scope": "Actual compact hosted evidence verified; installer media gate failed, not accepted platform jobs",
+  "platforms": [
+    {
+      "platform": "linux-x64",
+      "job": 163407471733,
+      "artifact": 18256739623,
+      "artifactSHA256": "aa1ae4972ae570bd79cf9fd6867bdc3f86580a43b1c549e4841c5499075992aa",
+      "artifactBytes": 384520,
+      "suites": 459,
+      "tests": {
+        "tests": 1447,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 3
+      },
+      "nativeSuccessRollbackVerified": true,
+      "nativeInstallerProof": "failed; no media acceptance"
+    },
+    {
+      "platform": "windows-x64",
+      "job": 163407471517,
+      "artifact": 18259296813,
+      "artifactSHA256": "1b66fff12baf196621210f60a076220537448d78e7bdbdf8768b92f7cedaa7b1",
+      "artifactBytes": 387483,
+      "suites": 459,
+      "tests": {
+        "tests": 1447,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 2
+      },
+      "nativeSuccessRollbackVerified": true,
+      "nativeInstallerProof": "failed; no media acceptance"
+    }
+  ]
+}

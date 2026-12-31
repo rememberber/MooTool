@@ -39,19 +39,27 @@ internal fun applyJsonVaultConflictSaveCopy(
     monitor: VaultRevisionMonitor?,
     nowMillis: Long = System.currentTimeMillis(),
 ): Boolean {
+    if(session.currentFile!=pending.relativePath)return false
     val copy = VaultConflictEngine.conflictCopyName(pending.relativePath, nowMillis)
-    return runCatching { container.jsonVault.write(copy, pending.editorText) }
+    val currentText=session.editor.text
+    return runCatching { container.jsonVault.writeNew(copy, currentText) }
         .onSuccess {
             monitor?.rebaselineAfterLocalCrud()
-            if (pending.deleted) {
+            // The original may disappear between conflict detection and copy creation.
+            // The new copy is already durable; never lose its editor association.
+            val original = if (pending.deleted) null else runCatching {
+                container.jsonVault.read(pending.relativePath)
+            }.getOrNull()
+            if (original == null) {
                 session.currentFile = copy
-                session.savedText = pending.editorText
+                session.vaultSelectedPath = copy
+                session.savedText = currentText
+                session.clearJsonPathQueryResult()
             } else {
-                vaultOnEdt {
-                    session.editor.setText(container.jsonVault.read(pending.relativePath), recordUndo = false)
-                }
+                vaultOnEdt { session.editor.setText(original, recordUndo = false) }
                 session.currentFile = pending.relativePath
-                session.savedText = session.editor.text
+                session.vaultSelectedPath = pending.relativePath
+                session.savedText = original
                 session.clearJsonPathQueryResult()
             }
             session.vaultConflict = null
@@ -90,15 +98,21 @@ internal fun applyQuickNoteVaultConflictSaveCopy(
     monitor: VaultRevisionMonitor?,
     nowMillis: Long = System.currentTimeMillis(),
 ): Boolean {
+    if(session.currentFile!=pending.relativePath)return false
     val copy = VaultConflictEngine.conflictCopyName(pending.relativePath, nowMillis)
-    return runCatching { vault.write(copy, pending.editorText) }
-        .onSuccess {
+    val currentText=session.editor.text
+    return runCatching { vault.writeNewNote(copy, currentText, session.metadata) }
+        .onSuccess { stored ->
             monitor?.rebaselineAfterLocalCrud()
-            if (pending.deleted) {
-                session.currentFile = copy
-                session.savedText = pending.editorText
-            } else {
+            val reopened = !pending.deleted && runCatching {
                 quickNoteOpenVaultFile(session, vault, pending.relativePath)
+            }.isSuccess
+            if (!reopened) {
+                session.currentFile = copy
+                session.vaultSelectedPath = copy
+                session.savedText = stored.content
+                session.metadata = stored.metadata
+                session.savedMetadata = stored.metadata
             }
             session.vaultConflict = null
             session.error = ""

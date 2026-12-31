@@ -38,9 +38,9 @@ import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
-enum class SymmetricAlgorithm { AES, DES, SM4 }
+enum class SymmetricAlgorithm { AES_GCM, AES_EXACT, AES, DES, SM4 }
 
-enum class AsymmetricAlgorithm { RSA, SM2 }
+enum class AsymmetricAlgorithm { RSA_OAEP, RSA, SM2 }
 
 enum class DigestAlgorithm { MD5, SHA1, SHA256, SHA384, SHA512, SM3 }
 
@@ -52,9 +52,7 @@ enum class RandomKind { Uuid, Digits, String, Password }
 
 data class AsymmetricKeyPair(val publicKey: String, val privateKey: String)
 
-data class SymmetricKeyUtf8Length(val current: Int, val required: Int) {
-    val valid: Boolean get() = current == required
-}
+data class SymmetricKeyUtf8Length(val current: Int, val required: Int, val valid: Boolean = current == required)
 
 data class AsymmetricKeyStatus(
     val publicReady: Boolean,
@@ -95,6 +93,11 @@ object CryptoEngine {
     }
 
     fun symmetricKeyUtf8Length(algorithm: SymmetricAlgorithm, key: String): SymmetricKeyUtf8Length {
+        if (algorithm == SymmetricAlgorithm.AES_GCM || algorithm == SymmetricAlgorithm.AES_EXACT) {
+            val n = runCatching { AesGcmEnvelope.utf8(key,4096).size }.getOrDefault(-1)
+            val valid = if(algorithm==SymmetricAlgorithm.AES_GCM) key.length in 1..1024 && n>0 else n in listOf(16,24,32)
+            return SymmetricKeyUtf8Length(n,0,valid)
+        }
         val charLength = if (algorithm == SymmetricAlgorithm.DES) 8 else 16
         val required = charLength
         val normalized = normalizeKey(key, charLength)
@@ -103,6 +106,7 @@ object CryptoEngine {
     }
 
     fun symmetricEncrypt(algorithm: SymmetricAlgorithm, content: String, key: String): String {
+        if(algorithm==SymmetricAlgorithm.AES_GCM)return AesGcmEnvelope.encrypt(content,key)
         val input = utf8Bytes(content, "plain")
         val secret = symmetricKey(algorithm, key)
         val cipher = symmetricCipher(algorithm)
@@ -111,9 +115,10 @@ object CryptoEngine {
     }
 
     fun symmetricDecrypt(algorithm: SymmetricAlgorithm, cipherHex: String, key: String): String {
+        if(algorithm==SymmetricAlgorithm.AES_GCM)return AesGcmEnvelope.decrypt(cipherHex,key)
         val secret = symmetricKey(algorithm, key)
         val data = parseHex(cipherHex)
-        if (data.isEmpty() && cipherHex.isNotBlank()) {
+        if (data.isEmpty() || data.size>MAX_TEXT_BYTES+16) {
             throw CryptoException("invalid-hex", "Cipher text is not valid hexadecimal")
         }
         val cipher = symmetricCipher(algorithm)
@@ -121,11 +126,7 @@ object CryptoEngine {
         val output = runCatching { cipher.doFinal(data) }.getOrElse {
             throw CryptoException("decrypt", "Unable to decrypt with the supplied key")
         }
-        val text = String(output, Charsets.UTF_8)
-        if (text.isEmpty() && cipherHex.isNotBlank()) {
-            throw CryptoException("decrypt", "Unable to decrypt with the supplied key")
-        }
-        return text
+        return try{AesGcmEnvelope.text(output)}finally{output.fill(0)}
     }
 
     fun digestText(algorithm: DigestAlgorithm, content: String): String {
@@ -134,20 +135,26 @@ object CryptoEngine {
         return toHex(digest.digest())
     }
 
-    fun digestFile(algorithm: DigestAlgorithm, path: Path): String {
-        val size = Files.size(path)
+    fun digestFile(algorithm: DigestAlgorithm, path: Path, cancelled:()->Boolean={false}): String {
+        val before=Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes::class.java,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        if(!before.isRegularFile||before.isSymbolicLink)throw CryptoException("invalid-file","Invalid file")
+        val size = before.size()
+        var bytesRead=0L
         if (size > MAX_FILE_BYTES) {
             throw CryptoException("too-large", "File exceeds $MAX_FILE_BYTES bytes")
         }
         val digest = messageDigest(algorithm)
-        Files.newInputStream(path).use { stream ->
+        Files.newInputStream(path,java.nio.file.StandardOpenOption.READ,java.nio.file.LinkOption.NOFOLLOW_LINKS).use { stream ->
             val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = stream.read(buffer)
-                if (read <= 0) break
+            try{while (true) {
+                if(cancelled()||Thread.currentThread().isInterrupted)throw CryptoException("cancelled","Cancelled")
+                val read = stream.read(buffer);if (read < 0) break
+                bytesRead+=read;if(bytesRead>MAX_FILE_BYTES)throw CryptoException("too-large","File too large")
                 digest.update(buffer, 0, read)
-            }
+            }}finally{buffer.fill(0)}
         }
+        val after=Files.readAttributes(path,java.nio.file.attribute.BasicFileAttributes::class.java,java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        if(bytesRead!=size||after.size()!=size||before.lastModifiedTime()!=after.lastModifiedTime()||before.fileKey()!=after.fileKey())throw CryptoException("source-changed","Source changed")
         return toHex(digest.digest())
     }
 
@@ -157,19 +164,11 @@ object CryptoEngine {
     }
 
     fun decodeBase(algorithm: BaseAlgorithm, content: String): String {
-        val cleaned = content.replace(Regex("\\s+"), "")
-        val bytes = if (algorithm == BaseAlgorithm.Base64) {
-            runCatching { base64.decode(cleaned) }.getOrElse {
-                throw CryptoException("invalid-base64", "Invalid Base64 content")
-            }
-        } else {
-            decodeBase32(cleaned)
-        }
-        val text = String(bytes, Charsets.UTF_8)
-        if (text.isEmpty() && cleaned.isNotEmpty()) {
-            throw CryptoException("invalid-base", "Unable to decode as UTF-8 text")
-        }
-        return text
+        if(content.length>4*1024*1024)throw CryptoException("too-large","Input too large")
+        val cleaned=content.filterNot{it==' '||it=='\t'||it=='\r'||it=='\n'}
+        val raw=if(algorithm==BaseAlgorithm.Base64)AesGcmEnvelope.strictBase64(cleaned,4*1024*1024) else decodeBase32(cleaned)
+        if(raw.size>MAX_TEXT_BYTES)throw CryptoException("too-large","Output too large")
+        return try{AesGcmEnvelope.text(raw)}finally{raw.fill(0)}
     }
 
     fun generateAsymmetricKeyPair(algorithm: AsymmetricAlgorithm, rsaBits: Int = RSA_BITS): AsymmetricKeyPair {
@@ -179,7 +178,7 @@ object CryptoEngine {
     /** 从 PKCS#1/PKCS#8 RSA 或 SM2 私钥标量还原 Electron/Java 同款 Base64 公钥（feature-parity「公钥还原」）。 */
     fun deriveAsymmetricPublicKey(algorithm: AsymmetricAlgorithm, privateKey: String): String {
         return when (algorithm) {
-            AsymmetricAlgorithm.RSA -> {
+            AsymmetricAlgorithm.RSA,AsymmetricAlgorithm.RSA_OAEP -> {
                 val key = parseRsaPrivate(privateKey) as RSAPrivateCrtKey
                 encodeBase64(RSAPublicKey(key.modulus, key.publicExponent).encoded)
             }
@@ -199,14 +198,20 @@ object CryptoEngine {
         privateKey: String,
     ): AsymmetricKeyStatus {
         val publicReady = publicKey.isNotBlank() && runCatching {
-            if (algorithm == AsymmetricAlgorithm.RSA) parseRsaPublic(publicKey) else parseSm2Public(publicKey)
+            if (algorithm != AsymmetricAlgorithm.SM2) {
+                val key=parseRsaPublic(publicKey)
+                if(algorithm==AsymmetricAlgorithm.RSA_OAEP&&(key as java.security.interfaces.RSAKey).modulus.bitLength()<2048)throw CryptoException("invalid-key","Weak key")
+            } else parseSm2Public(publicKey)
         }.isSuccess
         val privateReady = privateKey.isNotBlank() && runCatching {
-            if (algorithm == AsymmetricAlgorithm.RSA) parseRsaPrivate(privateKey) else parseSm2Private(privateKey)
+            if (algorithm != AsymmetricAlgorithm.SM2) {
+                val key=parseRsaPrivate(privateKey)
+                if(algorithm==AsymmetricAlgorithm.RSA_OAEP&&(key as java.security.interfaces.RSAKey).modulus.bitLength()<2048)throw CryptoException("invalid-key","Weak key")
+            } else parseSm2Private(privateKey)
         }.isSuccess
-        val rsaBits = if (algorithm == AsymmetricAlgorithm.RSA && publicReady) {
+        val rsaBits = if (algorithm != AsymmetricAlgorithm.SM2 && publicReady) {
             runCatching { (parseRsaPublic(publicKey) as JcaRsaPublicKey).modulus.bitLength() }.getOrNull()
-        } else if (algorithm == AsymmetricAlgorithm.RSA && privateReady) {
+        } else if (algorithm != AsymmetricAlgorithm.SM2 && privateReady) {
             runCatching { (parseRsaPrivate(privateKey) as RSAPrivateCrtKey).modulus.bitLength() }.getOrNull()
         } else {
             null
@@ -235,8 +240,7 @@ object CryptoEngine {
         return if (algorithm == AsymmetricAlgorithm.SM2) {
             encodeBase64(sm2Encrypt(plain, parseSm2Public(publicKey)))
         } else {
-            val cipher = rsaCipher()
-            cipher.init(Cipher.ENCRYPT_MODE, parseRsaPublic(publicKey))
+            val cipher = rsaCipher(algorithm,Cipher.ENCRYPT_MODE,parseRsaPublic(publicKey))
             encodeBase64(cipher.doFinal(plain))
         }
     }
@@ -246,13 +250,12 @@ object CryptoEngine {
         val plain = if (algorithm == AsymmetricAlgorithm.SM2) {
             sm2Decrypt(data, parseSm2Private(privateKey))
         } else {
-            val cipher = rsaCipher()
-            cipher.init(Cipher.DECRYPT_MODE, parseRsaPrivate(privateKey))
+            val cipher = rsaCipher(algorithm,Cipher.DECRYPT_MODE,parseRsaPrivate(privateKey))
             runCatching { cipher.doFinal(data) }.getOrElse {
                 throw CryptoException("decrypt", "Unable to decrypt with the supplied key")
             }
         }
-        return String(plain, Charsets.UTF_8)
+        return try{AesGcmEnvelope.text(plain)}finally{plain.fill(0)}
     }
 
     fun privateEncrypt(content: String, privateKey: String): String {
@@ -267,7 +270,7 @@ object CryptoEngine {
         val plain = runCatching { cipher.doFinal(parseBase64(cipherText)) }.getOrElse {
             throw CryptoException("decrypt", "Unable to decrypt with the supplied key")
         }
-        return String(plain, Charsets.UTF_8)
+        return try{AesGcmEnvelope.text(plain)}finally{plain.fill(0)}
     }
 
     fun signContent(algorithm: AsymmetricAlgorithm, content: String, privateKey: String, publicKey: String = ""): String {
@@ -307,6 +310,7 @@ object CryptoEngine {
     fun randomString(length: Int): String = randomFromAlphabet(stringAlphabet, length)
 
     fun randomPassword(length: Int): String {
+        if(length<4)throw CryptoException("invalid-length","Password needs at least four characters")
         val size = normalizeLength(length)
         val required = passwordCategories.take(minOf(size, passwordCategories.size)).map { category ->
             randomFromAlphabet(category, 1)
@@ -330,9 +334,14 @@ object CryptoEngine {
     }
 
     private fun symmetricKey(algorithm: SymmetricAlgorithm, key: String): SecretKeySpec {
+        if(key.length>1024)throw CryptoException("invalid-key","Key too long")
+        if(algorithm==SymmetricAlgorithm.AES_EXACT){
+            val bytes=AesGcmEnvelope.utf8(key,4096)
+            try{if(bytes.size !in listOf(16,24,32))throw CryptoException("invalid-key","AES requires 16/24/32 UTF-8 bytes");return SecretKeySpec(bytes,"AES")}finally{bytes.fill(0)}
+        }
         val charLength = if (algorithm == SymmetricAlgorithm.DES) 8 else 16
         val normalized = normalizeKey(key, charLength)
-        val bytes = normalized.toByteArray(Charsets.UTF_8)
+        val bytes = AesGcmEnvelope.utf8(normalized,4096)
         val expected = if (algorithm == SymmetricAlgorithm.DES) 8 else 16
         if (bytes.size != expected) {
             throw CryptoException(
@@ -341,7 +350,8 @@ object CryptoEngine {
             )
         }
         val jca = when (algorithm) {
-            SymmetricAlgorithm.AES -> "AES"
+            SymmetricAlgorithm.AES,SymmetricAlgorithm.AES_EXACT -> "AES"
+            SymmetricAlgorithm.AES_GCM -> throw CryptoException("invalid-key","Use GCM envelope")
             SymmetricAlgorithm.DES -> "DES"
             SymmetricAlgorithm.SM4 -> "SM4"
         }
@@ -349,7 +359,8 @@ object CryptoEngine {
     }
 
     private fun symmetricCipher(algorithm: SymmetricAlgorithm): Cipher = when (algorithm) {
-        SymmetricAlgorithm.AES -> Cipher.getInstance("AES/ECB/PKCS5Padding")
+        SymmetricAlgorithm.AES,SymmetricAlgorithm.AES_EXACT -> Cipher.getInstance("AES/ECB/PKCS5Padding")
+        SymmetricAlgorithm.AES_GCM -> throw CryptoException("invalid-key","Use GCM envelope")
         SymmetricAlgorithm.DES -> Cipher.getInstance("DES/ECB/PKCS5Padding")
         SymmetricAlgorithm.SM4 -> Cipher.getInstance("SM4/ECB/PKCS5Padding", BouncyCastleProvider.PROVIDER_NAME)
     }
@@ -364,6 +375,7 @@ object CryptoEngine {
     }
 
     private fun generateRsaPair(bits: Int): AsymmetricKeyPair {
+        if(bits !in 512..4096||bits%64!=0)throw CryptoException("invalid-key","Unsupported RSA size")
         val generator = KeyPairGenerator.getInstance("RSA")
         generator.initialize(bits, random)
         val pair = generator.generateKeyPair()
@@ -392,25 +404,27 @@ object CryptoEngine {
     }
 
     private fun parseRsaPublic(value: String): java.security.PublicKey {
+        if(value.length>16384)throw CryptoException("invalid-key","Key too large")
         val der = parseBase64(value)
         val factory = KeyFactory.getInstance("RSA")
         runCatching {
             val key = RSAPublicKey.getInstance(der)
-            return factory.generatePublic(RSAPublicKeySpec(key.modulus, key.publicExponent))
+            return boundedRsa(factory.generatePublic(RSAPublicKeySpec(key.modulus, key.publicExponent)))
         }
         runCatching {
             SubjectPublicKeyInfo.getInstance(der)
-            return factory.generatePublic(X509EncodedKeySpec(der))
+            return boundedRsa(factory.generatePublic(X509EncodedKeySpec(der)))
         }
         throw CryptoException("invalid-key", "Public key is not PKCS#1 or X.509 RSA DER")
     }
 
     private fun parseRsaPrivate(value: String): java.security.PrivateKey {
+        if(value.length>16384)throw CryptoException("invalid-key","Key too large")
         val der = parseBase64(value)
         val factory = KeyFactory.getInstance("RSA")
         runCatching {
             val key = RSAPrivateKey.getInstance(der)
-            return factory.generatePrivate(
+            return boundedRsa(factory.generatePrivate(
                 RSAPrivateCrtKeySpec(
                     key.modulus,
                     key.publicExponent,
@@ -421,13 +435,27 @@ object CryptoEngine {
                     key.exponent2,
                     key.coefficient
                 )
-            )
+            ))
         }
-        runCatching { return factory.generatePrivate(PKCS8EncodedKeySpec(der)) }
+        runCatching { return boundedRsa(factory.generatePrivate(PKCS8EncodedKeySpec(der))) }
         throw CryptoException("invalid-key", "Private key is not PKCS#1 or PKCS#8 RSA DER")
     }
 
     private fun rsaCipher(): Cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding", BouncyCastleProvider.PROVIDER_NAME)
+    private fun rsaCipher(algorithm:AsymmetricAlgorithm,operation:Int,key:java.security.Key):Cipher {
+        if(algorithm==AsymmetricAlgorithm.RSA_OAEP){
+            if((key as java.security.interfaces.RSAKey).modulus.bitLength()<2048)throw CryptoException("invalid-key","RSA OAEP requires at least 2048 bits")
+            return Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").also{
+                it.init(operation,key,javax.crypto.spec.OAEPParameterSpec("SHA-256","MGF1",java.security.spec.MGF1ParameterSpec.SHA256,javax.crypto.spec.PSource.PSpecified.DEFAULT),random)
+            }
+        }
+        return rsaCipher().also{it.init(operation,key,random)}
+    }
+    private fun <T:java.security.Key> boundedRsa(key:T):T{
+        val bits=(key as? java.security.interfaces.RSAKey)?.modulus?.bitLength()?:0
+        if(bits !in 512..4096)throw CryptoException("invalid-key","Unsupported RSA key size")
+        return key
+    }
 
     private fun generateSm2Pair(): AsymmetricKeyPair {
         val spec = sm2Spec()
@@ -442,6 +470,7 @@ object CryptoEngine {
     }
 
     private fun parseSm2Public(value: String): ECPublicKeyParameters {
+        if(value.length>16384)throw CryptoException("invalid-key","Key too large")
         val raw = parseBase64(value)
         val uncompressed = when {
             raw.size == 65 && raw[0] == 0x04.toByte() -> raw
@@ -455,6 +484,7 @@ object CryptoEngine {
     }
 
     private fun parseSm2Private(value: String): ECPrivateKeyParameters {
+        if(value.length>16384)throw CryptoException("invalid-key","Key too large")
         val raw = parseBase64(value)
         if (raw.isEmpty() || raw.size > 32) {
             throw CryptoException("invalid-key", "SM2 private key must be 32-byte scalar")
@@ -483,8 +513,8 @@ object CryptoEngine {
 
     private fun normalizeSm2Cipher(cipher: ByteArray): ByteArray {
         if (cipher.isEmpty()) throw CryptoException("invalid-cipher", "Cipher text is empty")
-        if (cipher[0] == 0x04.toByte() && cipher.size >= 97) return cipher
-        if (cipher.size >= 96) return byteArrayOf(0x04) + cipher
+        // Electron/Compose encode raw C1 X/Y (64 bytes), so X can itself start with 0x04.
+        if (cipher.size in 97..(MAX_TEXT_BYTES+96)) return byteArrayOf(0x04) + cipher
         throw CryptoException("invalid-cipher", "SM2 ciphertext is too short")
     }
 
@@ -523,30 +553,19 @@ object CryptoEngine {
     }
 
     private fun utf8Bytes(value: String, label: String): ByteArray {
-        val bytes = value.toByteArray(Charsets.UTF_8)
-        if (bytes.size > MAX_TEXT_BYTES) {
-            throw CryptoException("too-large", "$label exceeds $MAX_TEXT_BYTES bytes")
-        }
-        return bytes
+        return AesGcmEnvelope.utf8(value,MAX_TEXT_BYTES)
     }
 
     private fun parseHex(value: String): ByteArray {
-        val cleaned = value.replace(Regex("\\s+"), "")
-        if (cleaned.isEmpty()) return ByteArray(0)
-        if (cleaned.length % 2 != 0 || !cleaned.chunked(2).all { hexPair.matches(it) }) {
-            throw CryptoException("invalid-hex", "Invalid hexadecimal content")
-        }
-        return ByteArray(cleaned.length / 2) { index ->
-            cleaned.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-        }
+        if(value.length>4*1024*1024+64)throw CryptoException("too-large","Cipher too large")
+        val cleaned=value.filterNot{it==' '||it=='\t'||it=='\r'||it=='\n'}
+        return try{java.util.HexFormat.of().parseHex(cleaned)}catch(e:IllegalArgumentException){throw CryptoException("invalid-hex","Invalid hexadecimal content")}
     }
 
-    private fun parseBase64(value: String): ByteArray {
-        val cleaned = value.replace(Regex("\\s+"), "")
-        if (cleaned.isEmpty()) throw CryptoException("invalid-base64", "Key or cipher text is empty")
-        return runCatching { base64.decode(cleaned) }.getOrElse {
-            throw CryptoException("invalid-base64", "Invalid Base64 content")
-        }
+    private fun parseBase64(value:String):ByteArray {
+        val bytes=AesGcmEnvelope.strictBase64(value,4*1024*1024)
+        if(bytes.isEmpty())throw CryptoException("invalid-base64","Key or cipher text is empty")
+        return bytes
     }
 
     private fun encodeBase64(bytes: ByteArray): String = base64Encoder.encodeToString(bytes)
@@ -575,7 +594,8 @@ object CryptoEngine {
 
     private fun decodeBase32(value: String): ByteArray {
         val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-        val cleaned = value.trim().replace("=", "").uppercase()
+        val normalized=value.uppercase(java.util.Locale.ROOT)
+        val cleaned = normalized.trimEnd('=')
         if (cleaned.isEmpty()) return ByteArray(0)
         val output = ArrayList<Byte>((cleaned.length * 5) / 8)
         var buffer = 0
@@ -590,6 +610,10 @@ object CryptoEngine {
                 output += ((buffer shr bits) and 0xff).toByte()
             }
         }
-        return output.toByteArray()
+        val result=output.toByteArray()
+        val canonical=encodeBase32(result)
+        val padded=canonical+"=".repeat((8-canonical.length%8)%8)
+        if(normalized!=canonical&&normalized!=padded)throw CryptoException("invalid-base32","Non-canonical Base32")
+        return result
     }
 }

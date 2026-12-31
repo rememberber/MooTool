@@ -31,8 +31,9 @@ object CodeRunWiringPresentation {
         input: CodeRunInput,
         paths: CodeRunPaths,
         cacheRoot: Path,
+        cancelRequested: () -> Boolean = { false },
         onOutput: (CodeRunOutputEvent) -> Unit = {},
-    ): CodeRunResult = CodeRunEngine.run(input, paths, cacheRoot, onOutput)
+    ): CodeRunResult = CodeRunEngine.run(input, paths, cacheRoot, cancelRequested, onOutput)
 
     /** 对齐 Electron `formatRuntimeSource`；UI 格式化按钮与 `Cmd/Ctrl+Shift+F` 走此路径。 */
     fun formatSource(code: String, runtime: CodeRuntime): String =

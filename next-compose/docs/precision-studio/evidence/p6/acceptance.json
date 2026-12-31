@@ -1,0 +1,144 @@
+{
+  "sourceCommit": "55059ab614e9ead58eb1bfc886f700511b7feca9",
+  "version": "0.8.0",
+  "engineeringGate": "P6 passed",
+  "hostedRun": "https://github.com/rememberber/MooTool/actions/runs/52783558621",
+  "hostedProofs": [
+    {
+      "schema": 1,
+      "product": "next-compose",
+      "sourceCommit": "55059ab614e9ead58eb1bfc886f700511b7feca9",
+      "version": "0.8.0",
+      "platform": "linux-x64",
+      "runId": "52783558621",
+      "runAttempt": "1",
+      "job": "candidate",
+      "runner": "Linux",
+      "architecture": "X64",
+      "tests": {
+        "tests": 1445,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 3
+      },
+      "nativeSignedRestartVerified": true,
+      "runtimeInventory": {
+        "bytes": 48297,
+        "sha256": "430b2f36288b663617317cbf3705b10d07bfeef58be1bf0ffbc5eafb80cf44c2"
+      },
+      "nativeArchive": {
+        "name": "MooTool-Next-Compose-0.8.0-linux-x64-update.zip",
+        "bytes": 139746231,
+        "sha256": "d9bfe4aedcda168faafd00d6575612a8edda64b81226d063c5ed86742a50672e",
+        "sha512": "c576dad663736821c7cfeb19dea958c25ffb3a8aeb1e169bc347d8cb6d5695fe91ad9acf59932e91032f0c6109c45c13a780f4cc9128f673617fabef784448fe",
+        "verifiedFiles": 240,
+        "published": false
+      },
+      "verifiedArtifactId": 18255795238,
+      "verifiedJobId": 163378374919,
+      "verifiedArtifactBytes": 382432,
+      "verifiedArtifactSHA256": "716aa3b8f85e18021e0e109b16543158e6282f4d34a693c39f2a215d47c92927",
+      "xmlCountsVerified": true,
+      "nativeLogVerified": true,
+      "auditedRuntimeInventoryAndTrackedLockMatched": true
+    },
+    {
+      "schema": 1,
+      "product": "next-compose",
+      "sourceCommit": "55059ab614e9ead58eb1bfc886f700511b7feca9",
+      "version": "0.8.0",
+      "platform": "windows-x64",
+      "runId": "52783558621",
+      "runAttempt": "1",
+      "job": "candidate",
+      "runner": "Windows",
+      "architecture": "X64",
+      "tests": {
+        "tests": 1445,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 2
+      },
+      "nativeSignedRestartVerified": true,
+      "runtimeInventory": {
+        "bytes": 48305,
+        "sha256": "7720e195fc025a63663ad9dc748b4ded2b7fe7e60b25338395099c7b8ccd9e61"
+      },
+      "nativeArchive": {
+        "name": "MooTool-Next-Compose-0.8.0-windows-x64-update.zip",
+        "bytes": 134072718,
+        "sha256": "8f7c3e9bf9aa4e2b901b1d8319646f6f2d5181842af3328b63fd627cbd5c858f",
+        "sha512": "724b3434b7eabc847da857bb594073715a343fe166bcd5df8971bda6e039168c251bf2ea80c5bfb57fa684a4b3e3c32384f5209fddc083464a0a586c6b3f4308",
+        "verifiedFiles": 290,
+        "published": false
+      },
+      "verifiedArtifactId": 18254762812,
+      "verifiedJobId": 163378374338,
+      "verifiedArtifactBytes": 386244,
+      "verifiedArtifactSHA256": "bc19d4b7bf573ad836549e4fd3186c0949b89776d9d870e564dbd2d1ffb9061a",
+      "xmlCountsVerified": true,
+      "nativeLogVerified": true,
+      "auditedRuntimeInventoryAndTrackedLockMatched": true
+    }
+  ],
+  "hostedArm": {
+    "jobId": 163378375122,
+    "conclusion": "cancelled",
+    "actualSteps": 0,
+    "annotations": [
+      "The job was not acquired by Runner of type hosted even after multiple attempts",
+      "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+    ]
+  },
+  "trustedLocalArm": {
+    "proof": {
+      "schema": 1,
+      "product": "next-compose",
+      "sourceCommit": "55059ab614e9ead58eb1bfc886f700511b7feca9",
+      "version": "0.8.0",
+      "platform": "macos-arm64",
+      "runId": null,
+      "runAttempt": null,
+      "job": null,
+      "runner": null,
+      "architecture": null,
+      "tests": {
+        "tests": 1445,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 3
+      },
+      "nativeSignedRestartVerified": true,
+      "runtimeInventory": {
+        "bytes": 48305,
+        "sha256": "474c74e605c68009d252f4b0b0bfe45e4edd873fca8612dd2f1e9b6c9bb99f6a"
+      },
+      "nativeArchive": {
+        "name": "MooTool-Next-Compose-0.8.0-macos-arm64-update.zip",
+        "bytes": 141122428,
+        "sha256": "4f5e82d9c1e21efbc39740b974e5c072d8937e82a4acbf9140b98eca81e34024",
+        "sha512": "560df72cdc52e26f950ab155c7dcf40025ff20410650bc26f77ba268b1cadffc78ab9c6733063bad1878a94cff44c1993b1ff57bfb68533e736dab6ce91d8ed4",
+        "verifiedFiles": 248,
+        "published": false
+      }
+    },
+    "nativeSignature": "ad-hoc strict/deep verified; no Team ID or notarization claim",
+    "cleanFullSuite": true,
+    "suiteCount": 457,
+    "noBuildCache": true,
+    "actualGradleTasksExecuted": 23,
+    "worktreeClean": true,
+    "auditedRuntimeInventoryMatched": true,
+    "fixtureLogSHA256": "76dc2d4212a228a75bdc1347ec96d2934eed7994b46d10040569bb035d58b84b",
+    "fixtureRootRemoved": true,
+    "nativeSignedRestartAndRollbackEphemeralKey": true,
+    "productionKeyEmbedded": false
+  },
+  "limitations": [
+    "No public release or production key; candidate only",
+    "Linux native restart used actual Xvfb window/CPU raster, not hardware GPU validation",
+    "No macOS Intel supported baseline or candidate verification established",
+    "Installer DMG/MSI/DEB and physical/manual interaction acceptance deferred to P7",
+    "Optional public HTTP checks and other platform-specific conditional tests skipped as reported"
+  ]
+}

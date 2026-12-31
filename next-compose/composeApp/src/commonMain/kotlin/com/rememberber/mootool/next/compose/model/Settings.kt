@@ -35,7 +35,7 @@ data class AppSettings(
 data class GeneralSettings(
     val language: String = AppLanguage.ZhCN.code,
     val autoCheckUpdates: Boolean = true,
-    val autoDownloadUpdates: Boolean = false,
+    val autoDownloadUpdates: Boolean = true,
     val startMaximized: Boolean = false,
     val closeBehavior: String = CloseBehavior.Ask.name.lowercase(),
     val trayEnabled: Boolean = true,
@@ -44,9 +44,9 @@ data class GeneralSettings(
 
 @Serializable
 data class AppearanceSettings(
-    val interfaceStyle: String = InterfaceStyle.Modern.name.lowercase(),
+    val interfaceStyle: String = InterfaceStyle.Precision.name.lowercase(),
     val theme: String = ThemePreference.System.name.lowercase(),
-    val accentColor: String = "blue",
+    val accentColor: String = "yellow",
     val fontFamily: String = "system",
     val fontSize: Int = 13,
     val unifiedBackground: Boolean = true
@@ -150,6 +150,7 @@ data class ShortcutSettings(
 data class WorkspaceSettings(
     val activeToolId: String = ToolId.Mootool.id,
     val recentToolIds: List<String> = emptyList(),
+    val favoriteToolIds: List<String> = emptyList(),
     val windowX: Int? = null,
     val windowY: Int? = null,
     val windowWidth: Int = 1440,

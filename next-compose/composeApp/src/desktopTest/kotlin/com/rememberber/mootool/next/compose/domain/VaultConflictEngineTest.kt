@@ -4,9 +4,11 @@ import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.writeText
+import kotlin.io.path.exists
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class VaultConflictEngineTest {
@@ -142,22 +144,98 @@ class VaultConflictEngineTest {
     @Test
     fun rebaselineAfterLocalDeleteAvoidsSpuriousPoll() {
         val root = Files.createTempDirectory("mootool-compose-vault-delete-rebase-")
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+        val monitor = VaultRevisionMonitor(root, ignoreAttachments = true, intervalMs = 60) { paths ->
+            seen += paths
+        }
         try {
             root.resolve("keep.md").writeText("k")
             root.resolve("drop.md").writeText("d")
-            val seen = mutableListOf<List<String>>()
-            val monitor = VaultRevisionMonitor(root, ignoreAttachments = true, intervalMs = 60) { paths ->
-                seen += paths
-            }
             monitor.start()
             monitor.rebaseline()
-            Thread.sleep(90)
-            Files.delete(root.resolve("drop.md"))
-            monitor.rebaseline()
+            monitor.performOwnDelete("drop.md") {
+                Files.delete(root.resolve("drop.md"))
+                // Leave enough time for an actual background poll to attempt
+                // a scan while the confirmed deletion transaction is active.
+                Thread.sleep(150)
+            }
             Thread.sleep(150)
-            assertTrue(seen.isEmpty(), "local delete after rebaseline should not surface as external change")
-            monitor.close()
+            assertTrue(seen.isEmpty(), "confirmed local delete should not surface as external change")
+            root.resolve("keep.md").writeText("external")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (seen.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(listOf(listOf("keep.md")), seen.toList())
         } finally {
+            monitor.close()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun staleCapturedPollCannotReplayOwnDeleteOrSwallowExternalChanges() {
+        val root = Files.createTempDirectory("mootool-compose-vault-stale-scan-")
+        val monitor = VaultRevisionMonitor(root, ignoreAttachments = true) {}
+        val captured = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            Files.createDirectories(root.resolve("drop"))
+            root.resolve("drop/note.md").writeText("inside")
+            root.resolve("drop-sibling.md").writeText("outside")
+            root.resolve("keep.md").writeText("old")
+            monitor.rebaseline()
+            val stale = pool.submit<List<String>> {
+                monitor.pollOnce {
+                    val before = monitor.snapshot()
+                    captured.countDown()
+                    check(resume.await(3, TimeUnit.SECONDS))
+                    before
+                }
+            }
+            assertTrue(captured.await(3, TimeUnit.SECONDS))
+            monitor.performOwnDelete("drop") {
+                Files.delete(root.resolve("drop/note.md"))
+                Files.delete(root.resolve("drop"))
+                root.resolve("keep.md").writeText("external-overlap")
+                root.resolve("drop-sibling.md").writeText("external-sibling")
+            }
+            resume.countDown()
+            assertTrue(stale.get(3, TimeUnit.SECONDS).isEmpty(), "stale captured snapshot must not commit")
+            assertEquals(listOf("drop-sibling.md", "keep.md"), monitor.pollOnce())
+            Files.createDirectories(root.resolve("drop"))
+            root.resolve("drop/note.md").writeText("external-recreation")
+            assertEquals(listOf("drop/note.md"), monitor.pollOnce())
+            assertTrue(monitor.pollOnce().isEmpty())
+        } finally {
+            resume.countDown()
+            pool.shutdownNow()
+            monitor.close()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedPartialOwnDeleteRemainsVisibleToMonitor() {
+        val root = Files.createTempDirectory("mootool-compose-vault-partial-delete-")
+        val monitor = VaultRevisionMonitor(root, ignoreAttachments = true) {}
+        try {
+            Files.createDirectories(root.resolve("drop"))
+            root.resolve("drop/a.md").writeText("a")
+            root.resolve("drop/b.md").writeText("b")
+            root.resolve("keep.md").writeText("old")
+            monitor.rebaseline()
+            assertFailsWith<IllegalStateException> {
+                monitor.performOwnDelete("drop") {
+                    Files.delete(root.resolve("drop/a.md"))
+                    root.resolve("keep.md").writeText("external-overlap")
+                    error("fixture partial delete")
+                }
+            }
+            assertEquals(listOf("drop/a.md", "keep.md"), monitor.pollOnce())
+            assertTrue(root.resolve("drop/b.md").exists())
+            assertTrue(monitor.pollOnce().isEmpty())
+        } finally {
+            monitor.close()
             root.toFile().deleteRecursively()
         }
     }

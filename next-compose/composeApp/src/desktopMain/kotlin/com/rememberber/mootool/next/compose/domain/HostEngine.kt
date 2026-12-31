@@ -28,7 +28,8 @@ data class SystemHostsFile(
     val path: String,
     val content: String,
     val writable: Boolean,
-    val fingerprint: String
+    val fingerprint: String,
+    val fileFingerprint: String? = null
 )
 
 data class HostApplyResult(
@@ -51,6 +52,7 @@ data class HostApplyConfig(
             return HostApplyConfig(
                 systemPath = defaultHostsPath(os),
                 backupDir = directories.backups.resolve("hosts"),
+                allowElevation = false,
                 osFamily = os
             )
         }
@@ -104,8 +106,8 @@ object HostEngine {
         return digest.joinToString("") { byte -> "%02x".format(byte) }
     }
 
-    fun previewDiff(before: String, after: String, path: String): String {
-        val normalizedAfter = normalize(after)
+    fun previewDiff(before: String, after: String, path: String, normalizeAfter:Boolean=true): String {
+        val normalizedAfter = if(normalizeAfter) normalize(after) else after
         val unified = DiffEngine.compare(before, normalizedAfter, false).unified
         return buildString {
             appendLine(path)
@@ -114,7 +116,8 @@ object HostEngine {
     }
 
     fun readSystem(config: HostApplyConfig): SystemHostsFile {
-        val content = readFileOrEmpty(config.systemPath)
+        val reviewed=ReviewedLocalFile.read(config.systemPath,MAX_BYTES)
+        val content = reviewed.text
         val writable = when {
             config.systemPath.exists() -> config.systemPath.isWritable()
             else -> config.systemPath.parent?.isWritable() == true
@@ -123,7 +126,8 @@ object HostEngine {
             path = config.systemPath.toString(),
             content = content,
             writable = writable,
-            fingerprint = fingerprint(content)
+            fingerprint = fingerprint(content),
+            fileFingerprint = reviewed.fingerprint
         )
     }
 
@@ -133,84 +137,39 @@ object HostEngine {
         expectedFingerprint: String?,
         validateEntries: Boolean = true
     ): HostApplyResult {
-        val normalized = if (validateEntries) validate(content) else normalize(content)
+        val normalized = if (validateEntries) validate(content) else content.also{if(it.toByteArray(Charsets.UTF_8).size>MAX_BYTES||it.contains('\u0000'))throw HostException(HostErrorCode.INVALID,"Invalid backup")}
         if (normalized.trim().isEmpty()) {
             throw HostException(HostErrorCode.EMPTY, "Hosts content is empty")
         }
-        val before = readFileOrEmpty(config.systemPath)
-        if (expectedFingerprint != null && fingerprint(before) != expectedFingerprint) {
+        val current=ReviewedLocalFile.read(config.systemPath,MAX_BYTES)
+        val before=current.text
+        if (expectedFingerprint == null || expectedFingerprint != fingerprint(before) && expectedFingerprint != current.fingerprint) {
             throw HostException(HostErrorCode.CONFLICT, "System hosts changed since last read")
         }
-        val diff = previewDiff(before, normalized, config.systemPath.toString())
+        val diff = previewDiff(before, normalized, config.systemPath.toString(),normalizeAfter=validateEntries)
         if (before == normalized) {
             return HostApplyResult(readSystem(config), null, diff, dnsFlushed = false)
         }
-        val backup = backupIfPresent(config, before)
-        writeSystem(config, normalized)
+        val backup = if(current.exists) ReviewedLocalFile.backup(config.backupDir,"hosts-${stamp.format(Instant.now())}-${java.util.UUID.randomUUID()}.bak",before).toString() else null
+        try{ReviewedLocalFile.replace(config.systemPath,current,normalized,MAX_BYTES,false)}catch(e:ReviewedLocalFile.Conflict){throw HostException(HostErrorCode.CONFLICT,"System hosts changed since last read")}catch(e:Exception){throw HostException(classifyIo(e),"Hosts write failed")}
         val flushed = if (config.flushDns) flushDns(config) else false
         return HostApplyResult(readSystem(config), backup, diff, flushed)
     }
 
-    fun restore(config: HostApplyConfig, backupPath: String, expectedFingerprint: String?): HostApplyResult {
+    fun readBackup(config:HostApplyConfig,backupPath:String):String {
         val backup = Path.of(backupPath)
-        if (!backup.exists() || !backup.isRegularFile()) {
+        if (!Files.isRegularFile(backup,java.nio.file.LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(backup) || !backup.toRealPath().startsWith(config.backupDir.toRealPath())) {
             throw HostException(HostErrorCode.MISSING, "Backup not found: $backupPath")
         }
-        return apply(config, backup.readText(StandardCharsets.UTF_8), expectedFingerprint, validateEntries = false)
+        return readFileOrEmpty(backup)
     }
+
+    fun restore(config:HostApplyConfig,backupPath:String,expectedFingerprint:String?):HostApplyResult =
+        apply(config,readBackup(config,backupPath),expectedFingerprint,validateEntries=false)
 
     fun copyName(name: String, suffix: String = " copy"): String {
         val base = name.trim().ifBlank { "hosts" }
         return "$base$suffix"
-    }
-
-    private fun writeSystem(config: HostApplyConfig, content: String) {
-        try {
-            atomicWrite(config.systemPath, content)
-        } catch (error: Exception) {
-            if (!isPermission(error)) throw HostException(classifyIo(error), error.message ?: config.systemPath.toString())
-            if (!config.allowElevation) throw HostException(HostErrorCode.PERMISSION, "PERMISSION")
-            writeElevated(config, content)
-        }
-    }
-
-    private fun writeElevated(config: HostApplyConfig, content: String) {
-        config.backupDir.createDirectories()
-        val temporary = config.backupDir.resolve("mootool-hosts-elevated-${ProcessHandle.current().pid()}.tmp")
-        Files.writeString(temporary, content, StandardCharsets.UTF_8)
-        try {
-            when (config.osFamily) {
-                OsFamily.Mac -> {
-                    val command = "/bin/cp ${EnvEngine.shellQuote(temporary.toString())} ${EnvEngine.shellQuote(config.systemPath.toString())} && /usr/bin/chmod 644 ${EnvEngine.shellQuote(config.systemPath.toString())} && /usr/bin/dscacheutil -flushcache"
-                    val script = "do shell script ${appleScriptString(command)} with administrator privileges"
-                    runCommand(listOf("/usr/bin/osascript", "-e", script), 120_000)
-                }
-                OsFamily.Linux -> runCommand(
-                    listOf(
-                        "/usr/bin/pkexec",
-                        "/bin/sh",
-                        "-c",
-                        "/bin/cp \"\$1\" \"\$2\" && /bin/chmod 644 \"\$2\"",
-                        "mootool-next-compose",
-                        temporary.toString(),
-                        config.systemPath.toString()
-                    ),
-                    120_000
-                )
-                OsFamily.Windows -> {
-                    val script = "Copy-Item -LiteralPath '${psQuote(temporary.toString())}' -Destination '${psQuote(config.systemPath.toString())}' -Force"
-                    val encoded = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-                    val elevated = "\$p=Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile','-EncodedCommand','$encoded'); exit \$p.ExitCode"
-                    runCommand(listOf("powershell.exe", "-NoProfile", "-Command", elevated), 120_000)
-                }
-            }
-        } catch (error: HostException) {
-            throw error
-        } catch (error: Exception) {
-            throw HostException(classifyIo(error), error.message ?: config.systemPath.toString())
-        } finally {
-            runCatching { Files.deleteIfExists(temporary) }
-        }
     }
 
     private fun flushDns(config: HostApplyConfig): Boolean {
@@ -225,40 +184,12 @@ object HostEngine {
         }.getOrDefault(false)
     }
 
-    private fun backupIfPresent(config: HostApplyConfig, current: String): String? {
-        if (current.isEmpty() && !config.systemPath.exists()) return null
-        config.backupDir.createDirectories()
-        val backup = config.backupDir.resolve("hosts-${stamp.format(Instant.now())}.bak")
-        if (config.systemPath.exists() && config.systemPath.isRegularFile()) {
-            Files.copy(config.systemPath, backup, StandardCopyOption.REPLACE_EXISTING)
-        } else {
-            Files.writeString(backup, current, StandardCharsets.UTF_8)
-        }
-        return backup.toString()
-    }
-
-    private fun atomicWrite(destination: Path, content: String) {
-        destination.parent?.createDirectories()
-        val temp = destination.resolveSibling("${destination.fileName}.tmp-${ProcessHandle.current().pid()}")
-        Files.writeString(
-            temp,
-            content,
-            StandardCharsets.UTF_8,
-            StandardOpenOption.CREATE,
-            StandardOpenOption.TRUNCATE_EXISTING,
-            StandardOpenOption.WRITE
-        )
-        try {
-            Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: IOException) {
-            Files.move(temp, destination, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
     private fun readFileOrEmpty(path: Path): String {
-        if (!path.exists()) return ""
-        if (!path.isRegularFile()) throw HostException(HostErrorCode.INVALID, "Not a regular file: $path")
-        return path.readText(StandardCharsets.UTF_8)
+        if (!Files.exists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)) return ""
+        if (!Files.isRegularFile(path,java.nio.file.LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(path)||Files.size(path)>MAX_BYTES)throw HostException(HostErrorCode.INVALID,"Invalid hosts file")
+        val bytes=Files.newInputStream(path,java.nio.file.LinkOption.NOFOLLOW_LINKS).use{it.readNBytes(MAX_BYTES+1)}
+        if(bytes.size>MAX_BYTES)throw HostException(HostErrorCode.INVALID,"Hosts file too large")
+        return StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
     }
 
     private fun isAddress(value: String): Boolean {
@@ -269,20 +200,12 @@ object HostEngine {
 
     private fun runCommand(command: List<String>, timeoutMs: Long): String {
         return try {
-            val process = ProcessBuilder(command).start()
-            val stdout = process.inputStream.readBytes()
-            val stderr = process.errorStream.readBytes()
-            val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                throw HostException(HostErrorCode.COMMAND_FAILED, "TIMEOUT")
+            val result=BoundedSystemCommand.run(command,timeoutMs)
+            if(result.exit!=0){
+                val message=result.stderr.ifBlank{result.stdout}.ifBlank{"Command failed"}
+                throw HostException(classifyIo(IOException(message)),message.take(2048).trim())
             }
-            if (process.exitValue() != 0) {
-                val message = stderr.decodeToString().ifBlank { stdout.decodeToString() }
-                    .ifBlank { "${command.first()} exited ${process.exitValue()}" }
-                throw HostException(classifyIo(IOException(message)), message.trim())
-            }
-            stdout.decodeToString()
+            result.stdout
         } catch (error: HostException) {
             throw error
         } catch (error: IOException) {

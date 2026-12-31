@@ -8,7 +8,7 @@ object HardwareSessionRestore {
     fun apply(session: HardwareSession, snapshot: HardwareSessionSnapshot) {
         val tabWire = HardwareSessionMetadata.normalizeTab(snapshot.tab)
         session.tab = HardwareTab.entries.find { it.name.equals(tabWire, ignoreCase = true) } ?: HardwareTab.System
-        session.revealSensitive = snapshot.revealSensitive
+        session.revealSensitive = false
         session.snapshot = null
         session.loading = false
         session.error = ""

@@ -1,0 +1,70 @@
+{
+  "verifiedPayloadFiles": 248,
+  "byteIdenticalPayloadFiles": 214,
+  "verifiedSignatureResealedFiles": [
+    "Contents/MacOS/MooTool Next Compose",
+    "Contents/_CodeSignature/CodeResources",
+    "Contents/runtime/Contents/Home/bin/java",
+    "Contents/runtime/Contents/Home/bin/keytool",
+    "Contents/runtime/Contents/Home/lib/jspawnhelper",
+    "Contents/runtime/Contents/Home/lib/libawt.dylib",
+    "Contents/runtime/Contents/Home/lib/libawt_lwawt.dylib",
+    "Contents/runtime/Contents/Home/lib/libfontmanager.dylib",
+    "Contents/runtime/Contents/Home/lib/libfreetype.dylib",
+    "Contents/runtime/Contents/Home/lib/libjava.dylib",
+    "Contents/runtime/Contents/Home/lib/libjavajpeg.dylib",
+    "Contents/runtime/Contents/Home/lib/libjawt.dylib",
+    "Contents/runtime/Contents/Home/lib/libjimage.dylib",
+    "Contents/runtime/Contents/Home/lib/libjli.dylib",
+    "Contents/runtime/Contents/Home/lib/libjsig.dylib",
+    "Contents/runtime/Contents/Home/lib/libjsound.dylib",
+    "Contents/runtime/Contents/Home/lib/liblcms.dylib",
+    "Contents/runtime/Contents/Home/lib/libmanagement.dylib",
+    "Contents/runtime/Contents/Home/lib/libmlib_image.dylib",
+    "Contents/runtime/Contents/Home/lib/libnet.dylib",
+    "Contents/runtime/Contents/Home/lib/libnio.dylib",
+    "Contents/runtime/Contents/Home/lib/libosx.dylib",
+    "Contents/runtime/Contents/Home/lib/libosxapp.dylib",
+    "Contents/runtime/Contents/Home/lib/libosxsecurity.dylib",
+    "Contents/runtime/Contents/Home/lib/libosxui.dylib",
+    "Contents/runtime/Contents/Home/lib/libprefs.dylib",
+    "Contents/runtime/Contents/Home/lib/libsplashscreen.dylib",
+    "Contents/runtime/Contents/Home/lib/libsyslookup.dylib",
+    "Contents/runtime/Contents/Home/lib/libverify.dylib",
+    "Contents/runtime/Contents/Home/lib/libzip.dylib",
+    "Contents/runtime/Contents/Home/lib/server/libjsig.dylib",
+    "Contents/runtime/Contents/Home/lib/server/libjvm.dylib",
+    "Contents/runtime/Contents/MacOS/libjli.dylib",
+    "Contents/runtime/Contents/_CodeSignature/CodeResources"
+  ],
+  "removedEntitlements": {
+    "Contents/MacOS/MooTool Next Compose": [
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation"
+    ],
+    "Contents/runtime/Contents/Home/bin/java": [
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation"
+    ],
+    "Contents/runtime/Contents/Home/bin/keytool": [
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation"
+    ],
+    "Contents/runtime/Contents/Home/lib/jspawnhelper": [
+      "com.apple.security.cs.allow-jit",
+      "com.apple.security.cs.allow-unsigned-executable-memory",
+      "com.apple.security.cs.disable-library-validation"
+    ]
+  },
+  "installerMetadataFiles": [
+    "Contents/app/.package"
+  ],
+  "metadata": {
+    "nativeVersion": "1.99.0",
+    "bundleId": "com.rememberber.mootool.next.compose",
+    "signature": "ad-hoc or native signature verified; no notarization claim"
+  }
+}

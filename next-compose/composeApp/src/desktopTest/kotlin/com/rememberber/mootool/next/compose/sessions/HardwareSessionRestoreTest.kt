@@ -16,7 +16,7 @@ class HardwareSessionRestoreTest {
         session.loading = true
         session.error = "err"
 
-        session.restore(HardwareSessionSnapshot(tab = "cpu", revealSensitive = false))
+        session.restore(HardwareSessionSnapshot(tab = "cpu", revealSensitive = true))
 
         assertEquals(HardwareTab.Cpu, session.tab)
         assertFalse(session.revealSensitive)

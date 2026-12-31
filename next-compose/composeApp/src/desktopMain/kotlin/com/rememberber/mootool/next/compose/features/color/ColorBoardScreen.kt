@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rememberber.mootool.next.compose.app.AppContainer
@@ -281,6 +284,12 @@ fun ColorBoardScreen(container: AppContainer, detached: Boolean) {
                 }
             }
         }
+        if (contentMaxWidth < 680f) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                CurrentPanel(container, session, Modifier.fillMaxWidth().padding(12.dp), ::refresh)
+                PalettePanel(container, session, Modifier.fillMaxWidth().padding(12.dp), ::refresh, scroll = false)
+            }
+        } else {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             CurrentPanel(
                 container,
@@ -293,6 +302,7 @@ fun ColorBoardScreen(container: AppContainer, detached: Boolean) {
                 onReset = { container.setPaneSize(ToolId.ColorBoard.id, 0, defaultLeft, 1) }
             )
             PalettePanel(container, session, Modifier.weight(1f).widthIn(min = 420.dp).fillMaxHeight().padding(16.dp), ::refresh)
+        }
         }
         Row(
             modifier = Modifier.fillMaxWidth().height(MooTheme.dimens.statusBar).mooStatusBarBackground().padding(horizontal = 12.dp),
@@ -343,6 +353,7 @@ fun ColorBoardScreen(container: AppContainer, detached: Boolean) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CurrentPanel(
     container: AppContainer,
@@ -376,7 +387,11 @@ private fun CurrentPanel(
             Text(session.secondaryHex, color = colors.textPrimary, fontSize = 13.sp)
             MooButton(container.t("color.operation.swap"), onClick = { swapColors(container, session, onChanged) }, p5Toolbar = true)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val ratio = ColorEngine.contrastRatio(session.primary, session.secondary)
+        Text(container.t("color.contrast",mapOf("ratio" to String.format(java.util.Locale.ROOT,"%.2f",ratio)))+
+            " · "+(if(ratio>=7.0) "AAA" else if(ratio>=4.5) "AA" else if(ratio>=3.0) container.t("color.contrastLarge") else container.t("color.contrastLow")),
+            color=colors.textSecondary,fontSize=12.sp,modifier=Modifier.testTag("color-contrast"))
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             ColorOperation.entries.forEach { operation ->
                 MooButton(container.t(operationKey(operation)), p5Toolbar = true, onClick = {
                     runOperation(container, session, operation, onChanged)
@@ -391,11 +406,12 @@ private fun PalettePanel(
     container: AppContainer,
     session: ColorSession,
     modifier: Modifier,
-    onChanged: () -> Unit
+    onChanged: () -> Unit,
+    scroll: Boolean = true
 ) {
     val colors = MooTheme.colors
     val theme = ColorEngine.theme(session.theme)
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(if (scroll) modifier.verticalScroll(rememberScrollState()) else modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(container.t("color.themeColors"), color = colors.textPrimary, fontSize = 14.sp)
             Spacer(Modifier.weight(1f))
@@ -411,12 +427,12 @@ private fun PalettePanel(
                 })
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             theme.main.forEach { hex ->
                 ColorChip(hex, 36.dp) { secondary -> selectHex(container, session, hex, secondary, container.t("color.select"), onChanged) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             theme.shades.forEach { column ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     column.forEach { hex ->
@@ -613,48 +629,22 @@ private fun ColorFavoritesDialog(
 }
 
 private fun pickScreen(
-    container: AppContainer,
-    session: ColorSession,
-    scope: kotlinx.coroutines.CoroutineScope,
-    onChanged: () -> Unit
+    container: AppContainer,session: ColorSession,
+    scope: kotlinx.coroutines.CoroutineScope,onChanged: () -> Unit
 ): Job {
-    session.picking = true
-    session.error = ""
-    session.notice = container.t("common.processing")
-    onChanged()
-    val copy = ScreenPickerCopy(container.t("color.pickerOverlayHint"), container.t("color.pickerOverlayKeys"))
-    return scope.launch(Dispatchers.Default) {
-        val capture = runCatching { ScreenColorSampler.captureAllScreens() }
-        if (!isActive) {
-            session.picking = false
-            return@launch
-        }
-        withContext(Dispatchers.Swing) {
-            if (!isActive) {
-                session.picking = false
-                onChanged()
-                return@withContext
-            }
-            capture.onSuccess { image ->
-                ScreenColorPicker.show(
-                    image,
-                    copy,
-                    onPicked = { color ->
-                        session.picking = false
-                        selectColor(container, session, color, false, container.t("color.picker"), onChanged)
-                    },
-                    onCancel = {
-                        session.picking = false
-                        session.notice = container.t("color.pickerCancelled")
-                        session.error = ""
-                        onChanged()
-                    }
-                )
-            }.onFailure { error ->
-                session.picking = false
-                notifyColorFailure(container, session, error, onChanged)
-            }
-        }
+    val generation=++session.pickGeneration
+    session.picking=true;session.error="";session.notice=container.t("common.processing");onChanged()
+    val copy=ScreenPickerCopy(container.t("color.pickerOverlayHint"),container.t("color.pickerOverlayKeys"))
+    return scope.launch {
+        try{
+            val shot=withContext(Dispatchers.Default){ ScreenColorSampler.captureAllScreens() }
+            if(session.pickGeneration!=generation)return@launch
+            ScreenColorPicker.show(shot,copy,onPicked={color->
+                if(session.pickGeneration==generation){session.picking=false;selectColor(container,session,color,false,container.t("color.picker"),onChanged)}
+            },onCancel={
+                if(session.pickGeneration==generation){session.picking=false;session.notice=container.t("color.pickerCancelled");session.error="";onChanged()}
+            })
+        }catch(error:Exception){if(session.pickGeneration==generation){session.picking=false;if(error !is kotlinx.coroutines.CancellationException)notifyColorFailure(container,session,error,onChanged);onChanged()}}
     }
 }
 

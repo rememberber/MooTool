@@ -94,7 +94,7 @@ data class MooColors(
 
     fun navSelectedIcon(): Color = when (styleId) {
         "smartisan", "miui-v5" -> navActiveBar
-        "claude" -> accent
+        "precision", "claude" -> accent
         else -> navSelectedContent()
     }
 
@@ -166,7 +166,7 @@ data class MooColors(
     fun pressedControlFill(): Color = controlActive.compositeOver(control)
 
     fun restoresWorkspaceChrome(): Boolean =
-        styleId == "hero" || styleId == "claude" || styleId == "smartisan"
+        styleId == "precision" || styleId == "hero" || styleId == "claude" || styleId == "smartisan"
 
     /** When true, JSON/HTTP/Host vault side panels use flat workspace edges (Electron `.tool-page--workspace`). */
     fun flattenWorkspaceToolPanels(): Boolean = !restoresWorkspaceChrome()
@@ -176,6 +176,7 @@ data class MooColors(
         val dark = workspace.luminance() < 0.5f
         return when (styleId) {
             "modern", "quiet" -> workspace
+            "precision" -> surfaceCard
             "hero" -> if (dark) toolbar else raisedTop
             "claude" -> if (dark) raisedBottom else raisedTop
             "miui-v5" -> if (dark) raisedBottom else raisedTop
@@ -192,7 +193,7 @@ data class MooColors(
 
     fun prominentFill(dark: Boolean, hovered: Boolean, pressed: Boolean): Color {
         val (rest, hover) = when (styleId) {
-            "hero", "smartisan" -> accentAction to lerp(accentAction, Color.Black, 0.12f)
+            "precision", "hero", "smartisan" -> accentAction to lerp(accentAction, Color.Black, 0.12f)
             "miui-v5" -> {
                 val orange = if (dark) Color(0xFFFF7A2D) else Color(0xFFF36C21)
                 val strong = if (dark) Color(0xFFE85D12) else Color(0xFFD95312)
@@ -217,6 +218,7 @@ data class MooColors(
     }
 
     fun prominentContent(dark: Boolean): Color = when (styleId) {
+        "precision" -> onAccent
         "hero", "smartisan" -> onAccent
         "miui-v5", "claude" -> Color.White
         else -> if (dark) Color(0xFF242426) else Color.White
@@ -337,7 +339,7 @@ object MooTheme {
     val uiText: TextStyle @Composable get() = TextStyle(
         color = colors.textPrimary,
         fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = if (colors.styleId == "precision") FontWeight.Normal else FontWeight.Medium,
         letterSpacing = (-0.065).sp,
         fontFamily = LocalUiFontFamily.current,
         lineHeight = 18.sp
@@ -431,6 +433,8 @@ private data class AccentPalette(
 )
 
 private fun resolveDimens(style: String): MooDimens = when (style) {
+    "precision" -> MooDimens(radiusSmall=6.dp,radius=8.dp,radiusLarge=14.dp,controlHeight=34.dp,toolbar=48.dp,navRadius=8.dp,dialogRadius=14.dp,commandRadius=14.dp,settingsRowMin=52.dp,shellRadius=12.dp,shellElevation=3.dp,cardRadius=12.dp)
+
     "hero" -> MooDimens(
         radiusSmall = 10.dp,
         radius = 12.dp,
@@ -506,6 +510,7 @@ private fun resolveColors(
 ): MooColors {
     val base = if (dark) DarkColors else LightColors
     val accent = accentPalette(dark, accentName)
+    if (style == "precision") return precisionColors(dark, accentName, base)
     val styled = when (style) {
         "quiet" -> if (dark) base.copy(
             sidebar = Color(0xFF1F1F20),
@@ -726,6 +731,23 @@ private fun resolveColors(
         else -> themed.workspace
     }
     return themed.copy(workspace = distinctWorkspace)
+}
+
+/** Precision Studio palette, centralized and distinct from legacy styles. Existing saved style/accent values remain valid. */
+private fun precisionColors(dark:Boolean, accentName:String, base:MooColors):MooColors {
+    val accent=if (AccentPresets.normalize(accentName)=="yellow") {
+        if(dark) AccentPalette(Color(0xFFF2CD79),Color(0xFFF2CD79),Color(0xFF272117),Color(0xFFF2CD79),Color(0xFF40382A))
+        else AccentPalette(Color(0xFF9B681D),Color(0xFF98631A),Color.White,Color(0xFF98631A),Color(0xFFF2E5C8))
+    } else accentPalette(dark,accentName)
+    val workspace=if(dark)Color(0xFF14191F) else Color(0xFFF4F3EE)
+    val rail=if(dark)Color(0xFF1B2229) else Color(0xFFE9EBE8)
+    val panel=if(dark)Color(0xFF202831) else Color(0xFFFCFCF9)
+    val editor=if(dark)Color(0xFF181E25) else Color(0xFFFAFAF7)
+    val text=if(dark)Color(0xFFEEF1F4) else Color(0xFF202932)
+    val secondary=if(dark)Color(0xFFA2AFBB) else Color(0xFF566471)
+    val border=if(dark)Color(0xFF34404C) else Color(0xFFD9DEDA)
+    val hover=if(dark)Color(0xFF2B3642) else Color(0xFFE5E8E3)
+    return base.copy(workspace=workspace,sidebar=rail,toolbar=panel,surfaceSubtle=editor,control=panel,border=border,textPrimary=text,textSecondary=secondary,textStrong=text,textBody=text,textMuted=secondary,accent=accent.accent,accentAction=accent.accentAction,onAccent=accent.onAccent,focusRing=accent.focusRing,success=if(dark)Color(0xFF88D6B0) else Color(0xFF26714D),danger=if(dark)Color(0xFFFFA4A1) else Color(0xFFA13A37),selected=accent.selected,raisedTop=panel,raisedBottom=panel,toolbarTop=panel,toolbarBottom=panel,inset=editor,navActiveBar=accent.accent,borderSoft=border,borderControl=if(dark)Color(0xFF566576) else Color(0xFF9CA9A3),surfaceCard=panel,surfaceCardHover=hover,controlHover=hover,controlActive=hover,borderControlHover=secondary,styleId="precision")
 }
 
 object AccentPresets {

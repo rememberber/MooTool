@@ -5,6 +5,7 @@ import com.rememberber.mootool.next.compose.sessions.EncodeSession
 
 object EncodeHistoryRestore {
     fun apply(session: EncodeSession, item: HistoryRecord) {
+        session.invalidate()
         val meta = EncodeHistoryMetadata.decode(item.options)
         if (meta != null) {
             session.tab = when (meta.tab) {

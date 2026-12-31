@@ -49,7 +49,7 @@ class ProcessWakeSession(private val process: Process) : WakeSession {
     override fun isAlive(): Boolean = process.isAlive
     override fun stop() {
         process.destroy()
-        runCatching { process.waitFor() }
+        runCatching { if (!process.waitFor(250,java.util.concurrent.TimeUnit.MILLISECONDS)) {process.destroyForcibly();process.waitFor(250,java.util.concurrent.TimeUnit.MILLISECONDS)} }
     }
 }
 
@@ -57,19 +57,19 @@ object OsDisplayWake {
     fun start(): Process? {
         val os = System.getProperty("os.name").lowercase()
         val command = when {
-            "mac" in os || "darwin" in os -> listOf("caffeinate", "-d")
-            "win" in os -> listOf("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS_SCRIPT)
+            "mac" in os || "darwin" in os -> listOf("/usr/bin/caffeinate", "-d")
+            "win" in os -> listOf(java.nio.file.Path.of(System.getenv("SystemRoot") ?: return null,"System32","WindowsPowerShell","v1.0","powershell.exe").toString(), "-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT)
             else -> listOf(
-                "systemd-inhibit",
+                "/usr/bin/systemd-inhibit",
                 "--what=idle:sleep",
                 "--who=MooTool Next Compose",
                 "--why=Message board presentation",
                 "--mode=block",
-                "sleep",
+                "/bin/sleep",
                 "infinity"
             )
         }
-        return runCatching { ProcessBuilder(command).redirectErrorStream(true).start() }.getOrNull()
+        return runCatching { ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start() }.getOrNull()
             ?.takeIf { it.isAlive }
     }
 

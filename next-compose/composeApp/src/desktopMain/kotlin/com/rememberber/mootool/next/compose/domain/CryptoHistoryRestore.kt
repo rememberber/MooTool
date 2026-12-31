@@ -5,6 +5,7 @@ import com.rememberber.mootool.next.compose.sessions.CryptoSession
 
 object CryptoHistoryRestore {
     fun apply(session: CryptoSession, item: HistoryRecord) {
+        session.invalidate()
         val meta = CryptoHistoryMetadata.decode(item.options)
         val tab = meta?.tab.orEmpty()
         val operation = meta?.operation.orEmpty()
@@ -14,6 +15,18 @@ object CryptoHistoryRestore {
             "base" -> CryptoTab.Base
             "random" -> CryptoTab.Random
             else -> CryptoTab.Symmetric
+        }
+        val redacted=item.input==com.rememberber.mootool.next.compose.storage.HistoryPrivacy.REDACTED||item.output==com.rememberber.mootool.next.compose.storage.HistoryPrivacy.REDACTED
+        // Newly stored records are metadata only; historical password material is never restored.
+        if(redacted || (session.tab==CryptoTab.Random && operation=="password")) {
+            when(session.tab){
+                CryptoTab.Symmetric -> SymmetricAlgorithm.entries.find{it.name==meta?.algorithm}?.let{session.symAlgorithm=it}
+                CryptoTab.Asymmetric -> AsymmetricAlgorithm.entries.find{it.name==meta?.algorithm}?.let{session.asymAlgorithm=it}
+                CryptoTab.Digest -> DigestAlgorithm.entries.find{digestLabel(it)==meta?.algorithm}?.let{session.digestAlgorithm=it}
+                CryptoTab.Base -> BaseAlgorithm.entries.find{it.name==meta?.algorithm}?.let{session.baseAlgorithm=it}
+                CryptoTab.Random -> {}
+            }
+            session.error="";return
         }
         when (session.tab) {
             CryptoTab.Symmetric -> {

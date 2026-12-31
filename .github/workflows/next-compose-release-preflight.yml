@@ -1,0 +1,57 @@
+name: Next Compose non-publishing media preflight
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_commit:
+        description: Exact verified candidate source SHA
+        required: true
+        type: string
+      candidate_version:
+        description: Exact compiled candidate version (never relabel)
+        required: true
+        type: string
+      public_fingerprint:
+        description: Stable candidate public SPKI SHA-256 (empty only for engineering versions)
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          persist-credentials: false
+      - name: Validate dry-run fixtures
+        working-directory: next-compose
+        run: python3 docs/precision-studio/release-preflight/test_prepare.py
+      - name: Reverify exact official compact evidence only
+        working-directory: next-compose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_COMMIT: ${{ inputs.candidate_commit }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          PUBLIC_FINGERPRINT: ${{ inputs.public_fingerprint }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$CANDIDATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          args=()
+          if [[ -n "$PUBLIC_FINGERPRINT" ]]; then
+            [[ "$PUBLIC_FINGERPRINT" =~ ^[a-f0-9]{64}$ ]]
+            args=(--expected-public-fingerprint "$PUBLIC_FINGERPRINT")
+          fi
+          python3 docs/precision-studio/release-preflight/prepare.py "${args[@]}" \
+            --receipt "docs/precision-studio/evidence/p7/three-platform-gate-${CANDIDATE_COMMIT:0:8}.json" \
+            --commit "$CANDIDATE_COMMIT" --version "$CANDIDATE_VERSION" \
+            --output "$RUNNER_TEMP/compose-release-preflight"
+      - name: Retain compact plan only (not publishable)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: next-compose-non-publishing-preflight-${{ inputs.candidate_commit }}
+          path: ${{ runner.temp }}/compose-release-preflight/
+          if-no-files-found: error
+          retention-days: 7

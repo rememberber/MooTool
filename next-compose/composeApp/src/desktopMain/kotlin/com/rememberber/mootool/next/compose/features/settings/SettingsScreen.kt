@@ -24,9 +24,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -114,7 +119,7 @@ fun SettingsScreen(container: AppContainer) {
         val navWidth = settings.layout.pane(SETTINGS_PANE_KEY, 0, defaultNav, minNav, maxNav)
         Row(Modifier.fillMaxSize()) {
         Column(
-            Modifier.width(navWidth.dp).widthIn(min = 180.dp).fillMaxHeight().mooSidebarBackground().padding(vertical = 12.dp)
+            Modifier.width(navWidth.dp).widthIn(min = 180.dp).fillMaxHeight().mooSidebarBackground().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
@@ -138,6 +143,8 @@ fun SettingsScreen(container: AppContainer) {
                 SettingsNavItem(
                     label = container.t(item.categoryLabelKey()),
                     icon = item.navIcon(),
+                    precisionIcon=item.precisionIcon(),
+                    modifier=Modifier.testTag("precision-settings-nav-${item.storageId()}"),
                     selected = item == category,
                     onClick = {
                         category = item
@@ -156,7 +163,7 @@ fun SettingsScreen(container: AppContainer) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
+                if(colors.styleId=="precision") com.rememberber.mootool.next.compose.ui.icons.ToolIcon(category.precisionIcon(),colors.accent,size=20.dp) else Text(
                     SettingsNavPresentation.contentHeaderIcon(category),
                     color = colors.textSecondary,
                     fontSize = 18.sp,
@@ -208,6 +215,7 @@ fun SettingsScreen(container: AppContainer) {
                     Text(container.t("settings.update.autoDownloadHint"), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
                 SettingsNavCategory.Appearance -> SettingsGroup(container.t("settings.group.theme")) {
+                    Text(container.t("precision.themeHint"),color=colors.textSecondary,fontSize=12.sp,modifier=Modifier.padding(horizontal=14.dp,vertical=8.dp))
                     SettingRow(container.t("settings.style")) {
                         MooSelect(
                             options = InterfaceStyle.entries.map { style ->
@@ -491,65 +499,74 @@ fun SettingsScreen(container: AppContainer) {
                         BackupPathRow(container, container.t("settings.vault.json"), info.jsonVaultPath, BackupOpenLocation.JsonVault)
                     }
                     var backupNotice by remember { mutableStateOf("") }
+                    var recoveredProfile by remember { mutableStateOf<java.nio.file.Path?>(null) }
                     var backupError by remember { mutableStateOf("") }
+                    var reviewedBackup by remember { mutableStateOf<Pair<java.nio.file.Path, com.rememberber.mootool.next.compose.storage.BackupManifest>?>(null) }
+                    val backupScope = rememberCoroutineScope()
+                    var backupBusy by remember { mutableStateOf(false) }
+                    var backupJob by remember { mutableStateOf<Job?>(null) }
+                    fun runBackup(operation: suspend () -> Unit) {
+                        if (backupBusy) return
+                        backupBusy = true
+                        backupError = ""
+                        backupJob = backupScope.launch {
+                            try { operation() }
+                            catch (cancelled: CancellationException) { backupNotice = container.t("settings.backup.cancelled"); throw cancelled }
+                            catch (error: Exception) {
+                                backupNotice = ""
+                                backupError = error.message ?: container.t("settings.backup.failed")
+                                notifySettingsValidationFailure(container, backupError)
+                            } finally { backupBusy = false; backupJob = null }
+                        }
+                    }
                     if (backupError.isNotBlank()) Text(backupError, color = colors.danger, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp))
                     if (backupNotice.isNotBlank()) Text(backupNotice, color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp))
                     Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MooButton(container.t("settings.backup.export"), onClick = {
-                        val chosen = chooseFileWithExportDirectory(
-                            container,
-                            save = true,
-                            title = container.t("settings.backup.export"),
-                            defaultFileName = BackupEngine.defaultZipName(),
-                        ) ?: return@MooButton
-                        val target = if (chosen.name.endsWith(".zip", ignoreCase = true)) {
-                            chosen
-                        } else {
-                            File(chosen.path + ".zip")
-                        }
-                        runCatching { container.exportBackup(target.toPath()) }
-                            .onSuccess {
-                                persistToolsExportDirectory(container, target)
-                                backupError = ""
-                                backupNotice = container.t("settings.backup.exported", mapOf("count" to it.manifest.files.size.toString()))
-                                container.toastSuccess(backupNotice)
-                            }.onFailure {
-                                backupNotice = ""
-                                backupError = it.message ?: container.t("settings.backup.failed")
-                                notifySettingsValidationFailure(container, backupError)
-                            }
-                    })
-                    MooButton(container.t("settings.backup.preview"), onClick = {
-                        chooseBackupZip(container)?.let { zip ->
-                            runCatching { container.previewBackup(zip) }
-                                .onSuccess {
-                                    backupError = ""
-                                    backupNotice = container.t(
-                                        "settings.backup.previewResult",
-                                        mapOf("product" to it.productId, "version" to it.appVersion, "count" to it.files.size.toString())
-                                    )
-                                }
-                                .onFailure {
-                                    backupNotice = ""
-                                    backupError = it.message ?: container.t("settings.backup.failed")
-                                }
+                    MooButton(container.t("settings.backup.export"), enabled = !backupBusy, onClick = {
+                        val chosen = chooseFileWithExportDirectory(container, save = true, title = container.t("settings.backup.export"),
+                            defaultFileName = BackupEngine.defaultZipName()) ?: return@MooButton
+                        val target = if (chosen.name.endsWith(".zip", ignoreCase = true)) chosen else File(chosen.path + ".zip")
+                        runBackup {
+                            val result = container.exportBackup(target.toPath())
+                            persistToolsExportDirectory(container, target)
+                            backupNotice = container.t("settings.backup.exported", mapOf("count" to result.manifest.files.size.toString()))
+                            container.toastSuccess(backupNotice)
                         }
                     })
-                    MooButton(container.t("settings.backup.restore"), onClick = {
-                        chooseBackupZip(container)?.let { zip ->
-                            runCatching { container.restoreBackup(zip) }
-                                .onSuccess {
-                                    backupError = ""
-                                    backupNotice = container.t("settings.backup.restored")
-                                    container.toastSuccess(backupNotice)
-                                }
-                                .onFailure {
-                                    backupNotice = ""
-                                    backupError = it.message ?: container.t("settings.backup.failed")
-                                    notifySettingsValidationFailure(container, backupError)
-                                }
+                    MooButton(container.t("settings.backup.preview"), enabled = !backupBusy, onClick = {
+                        reviewedBackup = null
+                        val zip = chooseBackupZip(container) ?: return@MooButton
+                        runBackup {
+                            val result = container.previewBackup(zip)
+                            reviewedBackup = zip to result
+                            backupNotice = container.t("settings.backup.previewResult",
+                                mapOf("product" to result.productId, "version" to result.appVersion, "count" to result.files.size.toString()))
                         }
                     })
+                    MooButton(container.t("settings.backup.restore"), enabled = !backupBusy && reviewedBackup != null, onClick = {
+                        val reviewed = reviewedBackup ?: return@MooButton
+                        val destination = container.chooseDirectory(container.t("settings.backup.recoveryFolder")) ?: return@MooButton
+                        reviewedBackup = null
+                        runBackup {
+                            val result = container.restoreBackup(reviewed.first, reviewed.second, java.nio.file.Path.of(destination))
+                            recoveredProfile = result.recoveredProfile
+                            backupNotice = container.t("settings.backup.restored", mapOf("path" to result.recoveredProfile.toString()))
+                            container.toastSuccess(container.t("settings.backup.recoverySuccess"))
+                        }
+                    })
+                    }
+                    recoveredProfile?.let { recovered ->
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            MooButton(container.t("settings.backup.openRecovered"), enabled = !backupBusy, onClick = {
+                                runBackup { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { container.openRecoveredProfile(recovered) } }
+                            })
+                        }
+                    }
+                    if (backupBusy) {
+                        Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(container.t("settings.backup.working"), color = colors.textSecondary, fontSize = 12.sp)
+                            MooButton(container.t("settings.backup.cancel"), onClick = { backupJob?.cancel() })
+                        }
                     }
                     Text(container.t("settings.backup.credentials"), color = colors.warning, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                     }

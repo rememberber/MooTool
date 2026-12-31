@@ -5,6 +5,7 @@ import com.rememberber.mootool.next.compose.sessions.ProtobufSession
 
 object ProtobufHistoryRestore {
     fun apply(session: ProtobufSession, item: HistoryRecord) {
+        session.invalidate()
         val meta = ProtobufHistoryMetadata.decode(item.options)
         if (meta == null) {
             applyFallback(session, item)
@@ -25,7 +26,7 @@ object ProtobufHistoryRestore {
                 session.binary = item.input
                 session.json = item.output
             }
-            "format" -> session.proto = item.output
+            "format" -> { session.proto = item.input; session.schemaPreview = item.output }
             "decode" -> {
                 session.wireInput = item.input
                 session.wireOutput = item.output

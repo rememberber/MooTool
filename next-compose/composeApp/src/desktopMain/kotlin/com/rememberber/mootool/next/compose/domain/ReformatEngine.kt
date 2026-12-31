@@ -36,6 +36,10 @@ class ReformatException(
 ) : RuntimeException(message)
 
 object ReformatEngine {
+    const val MAX_INPUT_CHARS = 1_048_576
+    const val MAX_OUTPUT_CHARS = 4_194_304
+    private const val MAX_DEPTH = 128
+    private const val MAX_NODES = 100_000
     val types: List<ReformatType> = ReformatType.entries
 
     val samples: Map<ReformatType, String> = mapOf(
@@ -46,27 +50,41 @@ object ReformatEngine {
     )
 
     fun format(input: String, type: ReformatType, indent: Int = 4): String {
+        if (input.length > MAX_INPUT_CHARS) throw ReformatException("limit", "Input exceeds $MAX_INPUT_CHARS characters")
         if (input.trim().isEmpty()) return ""
         val tabWidth = indent.coerceIn(1, 8)
-        return when (type) {
+        val result = when (type) {
             ReformatType.Nginx -> formatNginx(input, tabWidth)
             ReformatType.Java -> formatJava(input, tabWidth)
             ReformatType.Xml -> formatXml(input, tabWidth)
             ReformatType.Html -> formatHtml(input, tabWidth)
         }
+        if (result.length > MAX_OUTPUT_CHARS) throw ReformatException("limit", "Formatted result exceeds $MAX_OUTPUT_CHARS characters")
+        return result
     }
 
     fun formatNginx(input: String, indent: Int = 4): String {
+        if (input.length > MAX_INPUT_CHARS) throw ReformatException("limit", "Input exceeds $MAX_INPUT_CHARS characters")
         val tabWidth = indent.coerceIn(1, 8)
         val tokens = tokenizeNginx(input)
-        val lines = ArrayList<String>()
+        val out = StringBuilder()
         var level = 0
         for (token in tokens) {
-            if (token == "}") level = maxOf(0, level - 1)
-            if (token.isNotEmpty()) lines += "${" ".repeat(level * tabWidth)}$token"
-            if (token.endsWith("{")) level += 1
+            if (token == "}") {
+                if (level == 0) throw ReformatException("syntax", "Unexpected closing Nginx block")
+                level--
+            }
+            if (level > MAX_DEPTH) throw ReformatException("limit", "Nginx nesting exceeds $MAX_DEPTH")
+            if (token.isNotEmpty()) {
+                val required = out.length.toLong() + level * tabWidth + token.length + 1
+                if (required > MAX_OUTPUT_CHARS) throw ReformatException("limit", "Formatted result exceeds $MAX_OUTPUT_CHARS characters")
+                if (out.isNotEmpty()) out.append('\n')
+                out.append(" ".repeat(level * tabWidth)).append(token)
+            }
+            if (token.endsWith("{") && !token.startsWith("#")) level += 1
         }
-        return lines.joinToString("\n")
+        if (level != 0) throw ReformatException("syntax", "Unclosed Nginx block")
+        return out.toString()
     }
 
     private fun tokenizeNginx(input: String): List<String> {
@@ -75,6 +93,7 @@ object ReformatEngine {
         var quote = '\u0000'
         var escaped = false
         var comment = false
+        var variableBraced = false
 
         fun flush() {
             val value = current.toString().trim()
@@ -117,6 +136,16 @@ object ReformatEngine {
                 current.append(char)
                 continue
             }
+            if (variableBraced) {
+                current.append(char)
+                if (char == '}') variableBraced = false
+                continue
+            }
+            if (char == '{' && current.endsWith('$')) {
+                current.append(char)
+                variableBraced = true
+                continue
+            }
             when (char) {
                 '{' -> {
                     val trimmed = current.toString().trimEnd()
@@ -138,6 +167,7 @@ object ReformatEngine {
                 else -> current.append(char)
             }
         }
+        if (quote != '\u0000' || escaped || variableBraced) throw ReformatException("syntax", "Unclosed Nginx quote, escape or variable")
         flush()
         return tokens
     }
@@ -176,17 +206,31 @@ object ReformatEngine {
             }
             throw ReformatException("syntax", error.message ?: "XML syntax error")
         }
+        val pending = ArrayDeque<Pair<XmlNode, Int>>()
+        pending.add(document to 0)
+        var nodes = 0
+        var indentationBudget = 0L
+        while (pending.isNotEmpty()) {
+            val (node, depth) = pending.removeLast()
+            indentationBudget += depth * indent * 2L + 2
+            if (depth > MAX_DEPTH || ++nodes > MAX_NODES || indentationBudget > MAX_OUTPUT_CHARS) throw ReformatException("limit", "XML structure exceeds safe limits")
+            for (i in 0 until node.childNodes.length) pending.add(node.childNodes.item(i) to depth + 1)
+        }
         val out = StringBuilder()
         if (input.trimStart().startsWith("<?xml")) {
             val version = document.xmlVersion ?: "1.0"
-            val encoding = document.xmlEncoding ?: "UTF-8"
-            out.append("<?xml version=\"").append(version).append("\" encoding=\"").append(encoding).append("\"?>\n")
+            val declaration = input.trimStart().substringBefore("?>")
+            val standalone = Regex("standalone\\s*=\\s*[\"'](yes|no)[\"']", RegexOption.IGNORE_CASE).find(declaration)?.groupValues?.get(1)
+            out.append("<?xml version=\"").append(version).append("\" encoding=\"UTF-8\"")
+            if (standalone != null) out.append(" standalone=\"").append(standalone).append('"')
+            out.append("?>\n")
         }
         writeXml(document, indent, 0, out)
         return out.toString().trimEnd()
     }
 
     private fun writeXml(node: XmlNode, indent: Int, level: Int, out: StringBuilder) {
+        if (out.length > MAX_OUTPUT_CHARS) throw ReformatException("limit", "Formatted result exceeds safe limits")
         when (node.nodeType) {
             XmlNode.DOCUMENT_NODE -> {
                 val document = node as XmlDocument
@@ -212,7 +256,8 @@ object ReformatEngine {
                 val hasElement = hasXmlElement(kids)
                 val hasText = hasXmlNonWhitespaceText(kids)
                 out.append('>')
-                if (!hasElement) {
+                val preserveSpace = node.attributes?.getNamedItemNS(XMLConstants.XML_NS_URI, "space")?.nodeValue == "preserve"
+                if (!hasElement || preserveSpace) {
                     for (index in 0 until kids.length) writeXmlInline(kids.item(index), out)
                     out.append("</").append(node.nodeName).append('>')
                 } else if (hasText) {
@@ -257,6 +302,7 @@ object ReformatEngine {
             XmlNode.TEXT_NODE -> out.append(escapeXml(node.textContent.orEmpty(), attribute = false))
             XmlNode.CDATA_SECTION_NODE -> out.append("<![CDATA[").append(node.nodeValue).append("]]>")
             XmlNode.COMMENT_NODE -> out.append("<!--").append(node.textContent).append("-->")
+            XmlNode.PROCESSING_INSTRUCTION_NODE -> out.append("<?").append(node.nodeName).append(' ').append(node.nodeValue).append("?>")
         }
     }
 
@@ -292,6 +338,9 @@ object ReformatEngine {
                 '>' -> append("&gt;")
                 '"' -> if (attribute) append("&quot;") else append(ch)
                 '\'' -> if (attribute) append("&apos;") else append(ch)
+                '\r' -> append("&#13;")
+                '\n' -> if (attribute) append("&#10;") else append(ch)
+                '\t' -> if (attribute) append("&#9;") else append(ch)
                 else -> append(ch)
             }
         }
@@ -302,12 +351,12 @@ object ReformatEngine {
         factory.isNamespaceAware = true
         factory.isExpandEntityReferences = false
         factory.isXIncludeAware = false
-        runCatching { factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-        runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        runCatching { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) }
-        runCatching { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
         val builder = factory.newDocumentBuilder()
         builder.setErrorHandler(object : ErrorHandler {
             override fun warning(exception: SAXParseException) = Unit
@@ -318,90 +367,55 @@ object ReformatEngine {
     }
 
     private fun formatHtml(input: String, indent: Int): String {
-        val fragment = Jsoup.parse(input, "", Parser.htmlParser())
-        fragment.outputSettings()
-            .prettyPrint(false)
-            .syntax(Document.OutputSettings.Syntax.html)
-        val body = fragment.body()
-        val out = StringBuilder()
-        val children = body.childNodes()
-        var first = true
-        for (child in children) {
-            if (child is TextNode && child.text().isBlank()) continue
-            if (!first) out.append('\n')
-            writeHtml(child, indent, 0, out)
-            first = false
+        val source = Jsoup.parse(input, "", Parser.htmlParser())
+        var start = input.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+        while (input.startsWith("<!--", start)) {
+            val end = input.indexOf("-->", start + 4)
+            if (end < 0) break
+            start = end + 3
+            while (start < input.length && input[start].isWhitespace()) start++
         }
-        return out.toString().trimEnd()
+        val explicitDocument = Regex("(?i)^(?:<!doctype\\s+html|<html(?:\\s|>)|<head(?:\\s|>)|<body(?:\\s|>))").containsMatchIn(input.substring(start))
+        // Preserve title, metadata and doctype; do not strip an explicit document to its body.
+        val fullDocument = explicitDocument || source.head().childNodeSize() > 0
+        val baseline = htmlFingerprint(source)
+        source.outputSettings().syntax(Document.OutputSettings.Syntax.html).indentAmount(indent).prettyPrint(true)
+        val pretty = if (fullDocument) source.outerHtml() else source.body().html()
+        if (htmlFingerprint(Jsoup.parse(pretty, "", Parser.htmlParser())) == baseline) return pretty
+        // Mixed inline text and preformatted content need exact whitespace. Prefer safe normalized markup.
+        source.outputSettings().prettyPrint(false)
+        val conservative = if (fullDocument) source.outerHtml() else source.body().html()
+        return if (htmlFingerprint(Jsoup.parse(conservative, "", Parser.htmlParser())) == baseline) conservative else input
     }
 
-    private fun writeHtml(node: Node, indent: Int, level: Int, out: StringBuilder) {
-        when (node) {
-            is TextNode -> {
-                val text = node.wholeText
-                if (text.isNotBlank()) out.append(" ".repeat(level * indent)).append(text.trim())
-            }
-            is Comment -> out.append(" ".repeat(level * indent)).append("<!--").append(node.data).append("-->")
-            is DataNode -> out.append(node.wholeData)
-            is Element -> {
-                val pad = " ".repeat(level * indent)
-                val tag = node.normalName()
-                out.append(pad).append('<').append(node.tagName())
-                for (attr in node.attributes()) {
-                    out.append(' ').append(attr.key)
-                    if (attr.value.isNotEmpty()) {
-                        out.append("=\"").append(attr.value.replace("\"", "&quot;")).append('"')
+    private fun htmlFingerprint(document: Document): List<String> {
+        val result = mutableListOf<String>()
+        var nodes = 0
+        fun visit(node: Node, depth: Int, preserveWhitespace: Boolean, parentBlockOnly: Boolean) {
+            if (depth > MAX_DEPTH || ++nodes > MAX_NODES || result.size > MAX_NODES * 3) throw ReformatException("limit", "HTML structure exceeds safe limits")
+            when (node) {
+                is TextNode -> {
+                    val text = node.wholeText
+                    if (preserveWhitespace || text.isNotBlank() || !parentBlockOnly) result.add("text:" + text)
+                }
+                is DataNode -> result.add("data:" + node.wholeData)
+                is Comment -> result.add("comment:" + node.data)
+                is Element -> {
+                    result.add("start:" + node.tagName())
+                    for (attr in node.attributes().sortedBy { it.key }) result.add("attr:" + attr.key + "=" + attr.value)
+                    val preserve = preserveWhitespace || node.normalName() in setOf("pre", "textarea", "script", "style", "code")
+                    val children = node.childNodes()
+                    val blockOnly = children.any { it is Element } && children.all {
+                        when (it) { is Element -> it.tag().isBlock; is TextNode -> it.wholeText.isBlank(); else -> it is Comment }
                     }
+                    children.forEach { visit(it, depth + 1, preserve, blockOnly) }
+                    result.add("end:" + node.tagName())
                 }
-                if (node.tag().isEmpty || node.tag().isSelfClosing) {
-                    out.append('>')
-                    return
-                }
-                val kids = node.childNodes()
-                val hasElement = kids.any { it is Element }
-                val hasText = kids.any { it is TextNode && it.wholeText.isNotBlank() }
-                out.append('>')
-                if (kids.isEmpty()) {
-                    out.append("</").append(node.tagName()).append('>')
-                    return
-                }
-                if (!hasElement || hasText || tag == "script" || tag == "style") {
-                    for (child in kids) writeHtmlInline(child, out)
-                    out.append("</").append(node.tagName()).append('>')
-                } else {
-                    out.append('\n')
-                    for (child in kids) {
-                        if (child is TextNode && child.wholeText.isBlank()) continue
-                        writeHtml(child, indent, level + 1, out)
-                        out.append('\n')
-                    }
-                    out.append(pad).append("</").append(node.tagName()).append('>')
-                }
+                else -> result.add(node.outerHtml())
             }
         }
+        visit(document, 0, false, false)
+        return result
     }
 
-    private fun writeHtmlInline(node: Node, out: StringBuilder) {
-        when (node) {
-            is TextNode -> out.append(node.wholeText)
-            is Comment -> out.append("<!--").append(node.data).append("-->")
-            is DataNode -> out.append(node.wholeData)
-            is Element -> {
-                out.append('<').append(node.tagName())
-                for (attr in node.attributes()) {
-                    out.append(' ').append(attr.key)
-                    if (attr.value.isNotEmpty()) {
-                        out.append("=\"").append(attr.value.replace("\"", "&quot;")).append('"')
-                    }
-                }
-                if (node.tag().isEmpty || node.tag().isSelfClosing) {
-                    out.append('>')
-                    return
-                }
-                out.append('>')
-                for (child in node.childNodes()) writeHtmlInline(child, out)
-                out.append("</").append(node.tagName()).append('>')
-            }
-        }
-    }
 }

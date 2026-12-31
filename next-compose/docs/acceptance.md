@@ -2,6 +2,12 @@
 
 > 更新：2026-09-18。对照 Electron 的缺口见 `docs/evidence/2026-09-14-parity-gap/`。本轮补上 DIFF-065～632（626–630 F05/A01 运行台 Wiring；628–631 A03 Git 冲突期守卫；632 commit 钮 + F05 历史恢复）。完整产品与三平台发行仍未验收。
 
+## 2026-12-29 P2 Compose 编辑器依赖升级（本机局部验收）
+
+- RSyntaxTextArea 3.6.0 → 4.2.0。Maven Central 原始 JAR 1,414,447 bytes，SHA-256 `421085d0c7a12109b1acc52e91e609ec23928e0ec6f7cfeeae1a2b51425c11cc`，与官方 Gradle module metadata 的 SHA-256/SHA-512、Maven SHA-1 一致；POM 与 module 无新传递依赖。三平台锁和哈希基线只更新该纯 Java 工件，实际 ARM 154 coordinates/105 artifacts 与基线逐项一致；官方 OSV 批量查询 154 项无已知公告关联。其他平台需实际 CI 验证。
+- 使用 4.2.0 公共 `lineHeightMultiplier` API 替代旧版私有字段反射，现有笔记行距设置无需改布局。重复应用 2.0 倍不叠乘，恢复 1.0 在开启/关闭换行时均正确。新增真实 Swing EDT 和 JFrame 回归验证 CRLF/CJK/emoji、右键全选、撤销及 120,000 字符 JSON 单行开启自动换行后 caret 坐标映射和实际绘制；5 MiB 混合文本与 20,000 行约 3 MiB 全选保留既有断言。未使用自定义 TokenMaker/TokenPainter。
+- 专项 50 suites / 115 tests / 0 failures / 0 errors / 0 skips；完整本机 ARM 430 suites / 1360 tests / 0 failures / 0 errors / 2 条件跳过（可选公网 HttpBin），真实 ARM 自包含 0.4.0 app-image（native metadata 1.4.0）构建成功。打包 JAR 与官方 JAR 477 个文件逐项内容哈希相同，封装工具仅改写 ZIP 日期字段（无需将封装后哈希误当作 Maven 原始工件哈希）。实际独立合成 profile 三路由首页 / JSON / 随手记启动、SQLite 完整性、真实窗口捕获通过；沿用既有 GUI，不触碰真实用户数据。物理输入法、真实 OS 剪贴板及 Windows/Linux 此更新未验收，不宣称 P2 全阶段通过或已经发行。
+
 ## 1. 状态规则
 
 状态只使用：未开始、开发中、待验收、已验收、明确差异。已验收必须有具体证据；明确差异必须有 DIFF 记录并说明它影响哪些用例，不能用它隐藏尚未完成的编码。
@@ -117,4 +123,4 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 21)"   # macOS 示例
 
 阶段完成：退出条件满足并有证据；缺少条件的部分继续保留未验收。整个产品完成：F00–F25/A01–A03 的必要范围落实，平台发布矩阵与实际支持一致，安装/升级/卸载隔离真实通过，文档与软件状态一致。
 
-当前交付是可运行的 0.1.0 开发切片，不是完整产品验收。
+历史 0.1.0 切片证据保留；当前 Precision Studio 0.4.0 工程门禁已通过三平台托管 CI（实际 1362 项、零失败/2 条件跳过），仍为开发候选，物理手工 UAT 保留未验收；阶段实际门禁见 [最新进度](precision-studio/progress.md)，不是完整产品验收。
